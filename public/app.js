@@ -564,6 +564,36 @@
     }
   }
 
+  function getMsgStorageKey(roomId) {
+    return `calc_msgs_v1_${currentUser?.username || 'u'}_${roomId}`;
+  }
+
+  function loadRoomMessages(roomId) {
+    try {
+      const list = JSON.parse(localStorage.getItem(getMsgStorageKey(roomId)) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRoomMessages(roomObj) {
+    if (!roomObj || !roomObj.chat?.roomId) return;
+    const key = getMsgStorageKey(roomObj.chat.roomId);
+    const trimmed = roomObj.messages.slice(-80);
+    for (let start = 0; start < trimmed.length; start += 5) {
+      try {
+        localStorage.setItem(key, JSON.stringify(trimmed.slice(start)));
+        return;
+      } catch {
+        // Yaddaş dolarsa ən köhnə mesajları atıb yenisini saxla
+      }
+    }
+    try {
+      localStorage.setItem(key, '[]');
+    } catch {}
+  }
+
   async function syncChats(chats) {
     const validIds = new Set(chats.map((c) => c.roomId));
     for (const rid of runtimeRooms.keys()) {
@@ -575,7 +605,7 @@
         runtimeRooms.set(chat.roomId, {
           chat,
           aesKey,
-          messages: [],
+          messages: loadRoomMessages(chat.roomId),
           unread: 0,
           peerCount: 0
         });
@@ -643,6 +673,7 @@
             ts: payload.ts || Date.now()
           };
           r.messages.push(msgItem);
+          saveRoomMessages(r);
           scheduleAutoDelete(r, msgItem.id);
 
           if (isShellOpen && activeRoomId === data.room) {
@@ -676,6 +707,7 @@
     if (ttlSec > 0) {
       setTimeout(() => {
         roomObj.messages = roomObj.messages.filter((m) => m.id !== msgId);
+        saveRoomMessages(roomObj);
         if (activeRoomId === roomObj.chat.roomId && isShellOpen) {
           renderActiveMessages();
         }
@@ -942,6 +974,7 @@
       for (const r of runtimeRooms.values()) {
         r.messages = [];
         r.unread = 0;
+        saveRoomMessages(r);
       }
       messagesEl.innerHTML = '';
     }
@@ -1016,6 +1049,7 @@
       ts
     };
     r.messages.push(msgItem);
+    saveRoomMessages(r);
     scheduleAutoDelete(r, msgItem.id);
     renderActiveMessages();
     renderChatList();
@@ -1176,7 +1210,9 @@
 
   btnClearChat.addEventListener('click', () => {
     if (!activeRoomId || !runtimeRooms.has(activeRoomId)) return;
-    runtimeRooms.get(activeRoomId).messages = [];
+    const r = runtimeRooms.get(activeRoomId);
+    r.messages = [];
+    saveRoomMessages(r);
     renderActiveMessages();
     renderChatList();
   });
@@ -1198,6 +1234,7 @@
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'leave', room: roomId }));
       }
+      localStorage.removeItem(getMsgStorageKey(roomId));
       runtimeRooms.delete(roomId);
       if (activeRoomId === roomId) {
         backToList();
