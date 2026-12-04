@@ -664,6 +664,20 @@
 
       meta.append(top, bottom);
       item.append(avatar, meta);
+
+      if (currentUser?.role === 'admin') {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'del-user-btn';
+        delBtn.textContent = 'Sil';
+        delBtn.title = 'Bu şəxsi sil';
+        delBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          deleteUserRoom(r.chat.roomId);
+        });
+        item.appendChild(delBtn);
+      }
+
       item.addEventListener('click', () => openThread(r.chat.roomId));
       chatListEl.appendChild(item);
     }
@@ -913,19 +927,28 @@
     renderChatList();
   });
 
-  btnDeleteUser.addEventListener('click', async () => {
-    if (currentUser?.role !== 'admin' || !activeRoomId || !runtimeRooms.has(activeRoomId)) return;
-    const r = runtimeRooms.get(activeRoomId);
+  async function deleteUserRoom(roomId) {
+    if (currentUser?.role !== 'admin' || !roomId || !runtimeRooms.has(roomId)) return;
+    const r = runtimeRooms.get(roomId);
+    if (!confirm(`${r.chat.name} (@${r.chat.username}) hesabını silmək istəyirsiniz?`)) return;
     try {
       await api(`/api/admin/users/${r.chat.id}`, { method: 'DELETE' });
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'leave', room: activeRoomId }));
+        ws.send(JSON.stringify({ type: 'leave', room: roomId }));
       }
-      runtimeRooms.delete(activeRoomId);
-      backToList();
+      runtimeRooms.delete(roomId);
+      if (activeRoomId === roomId) {
+        backToList();
+      } else {
+        renderChatList();
+      }
     } catch (err) {
       alert(err.message);
     }
+  }
+
+  btnDeleteUser.addEventListener('click', () => {
+    deleteUserRoom(activeRoomId);
   });
 
   btnNewUser.addEventListener('click', () => {

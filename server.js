@@ -20,10 +20,11 @@ function loadStore() {
     const parsed = JSON.parse(raw);
     return {
       admin: parsed.admin || null,
-      users: Array.isArray(parsed.users) ? parsed.users : []
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      deletedUsernames: Array.isArray(parsed.deletedUsernames) ? parsed.deletedUsernames : []
     };
   } catch {
-    return { admin: null, users: [] };
+    return { admin: null, users: [], deletedUsernames: [] };
   }
 }
 
@@ -58,6 +59,7 @@ function seedFromEnv() {
       const password = String(pRaw || '');
       const displayName = nameParts.join(':').trim() || username;
       if (username.length < 2 || password.length < 2) continue;
+      if (store.deletedUsernames.includes(username)) continue;
 
       if (!store.users.some((u) => u.username === username)) {
         const roomId = crypto
@@ -365,6 +367,7 @@ app.post('/api/admin/users', requireAuth, (req, res) => {
     roomId: crypto.randomBytes(24).toString('hex'),
     roomKey: crypto.randomBytes(32).toString('base64')
   };
+  store.deletedUsernames = store.deletedUsernames.filter((u) => u !== username);
   store.users.push(newUser);
   saveStore(store);
 
@@ -389,12 +392,31 @@ app.delete('/api/admin/users/:id', requireAuth, (req, res) => {
     return res.status(404).json({ error: 'İstifadəçi tapılmadı' });
   }
   store.users = store.users.filter((u) => u.id !== req.params.id);
+  if (!store.deletedUsernames.includes(target.username)) {
+    store.deletedUsernames.push(target.username);
+  }
   saveStore(store);
 
-  // Silinən istifadəçinin aktiv sessiyalarını bağla
+  pendingQueue.delete(target.roomId);
+  const allPush = loadPushSubs();
+  if (allPush[target.id]) {
+    delete allPush[target.id];
+    savePushSubs(allPush);
+  }
+
+  // Silinən istifadəçinin aktiv sessiyalarını və WebSocket-lərini bağla
   for (const [tok, sess] of sessions.entries()) {
     if (sess.userId === target.id) {
       sessions.delete(tok);
+    }
+  }
+  const roomMembers = rooms.get(target.roomId);
+  if (roomMembers) {
+    for (const client of roomMembers) {
+      if (client.userId === target.id && client.readyState === 1) {
+        client.send(JSON.stringify({ type: 'auth_err' }));
+        client.close();
+      }
     }
   }
   res.json({ ok: true, roomId: target.roomId });
@@ -445,6 +467,7 @@ wss.on('connection', (ws) => {
         return;
       }
       authedSession = sess;
+      ws.userId = sess.userId;
       ws.send(JSON.stringify({ type: 'auth_ok' }));
       return;
     }
