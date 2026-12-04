@@ -32,26 +32,37 @@ function saveStore(store) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(store, null, 2), 'utf8');
 }
 
-function seedFromEnv() {
-  const adminLogin = String(process.env.ADMIN_LOGIN || '').trim().toLowerCase();
-  const adminPass = String(process.env.ADMIN_PASS || '');
-  const adminName = String(process.env.ADMIN_NAME || 'Mən').trim() || 'Mən';
-  if (!adminLogin || !adminPass) return;
+const DEFAULT_ADMIN = {
+  username: 'mecid',
+  displayName: 'Mən',
+  passwordHash:
+    '46d63442eadccac51df9547222f43085:f6967f25a8d18b61847cfa11edf9329da3b152f15f5538157efe19217f49a4a3d88fca8a23806438e79537b70f4733018b408f6cc2055082a7c9a59297690849'
+};
 
+function seedFromEnv() {
   const store = loadStore();
   let changed = false;
 
-  if (!store.admin || store.admin.username !== adminLogin) {
-    store.admin = {
-      username: adminLogin,
-      displayName: adminName,
-      passwordHash: hashPassword(adminPass)
-    };
+  const adminLogin = String(process.env.ADMIN_LOGIN || '').trim().toLowerCase();
+  const adminPass = String(process.env.ADMIN_PASS || '');
+  const adminName = String(process.env.ADMIN_NAME || 'Mən').trim() || 'Mən';
+
+  if (adminLogin && adminPass) {
+    if (!store.admin || store.admin.username !== adminLogin) {
+      store.admin = {
+        username: adminLogin,
+        displayName: adminName,
+        passwordHash: hashPassword(adminPass)
+      };
+      changed = true;
+    }
+  } else if (!store.admin) {
+    store.admin = { ...DEFAULT_ADMIN };
     changed = true;
   }
 
   const rawUsers = String(process.env.CHAT_USERS || '').trim();
-  if (rawUsers) {
+  if (rawUsers && adminPass) {
     const entries = rawUsers.split(',').map((s) => s.trim()).filter(Boolean);
     for (const entry of entries) {
       const [uRaw, pRaw, ...nameParts] = entry.split(':');
