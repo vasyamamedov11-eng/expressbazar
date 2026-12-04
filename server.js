@@ -316,11 +316,17 @@ wss.on('connection', (ws) => {
 
       cleanupQueue(roomId);
       const queued = pendingQueue.get(roomId);
-      if (queued && queued.length > 0 && members.size > 1) {
+      if (queued && queued.length > 0) {
+        const remaining = [];
         for (const item of queued) {
-          if (ws.readyState === 1) ws.send(JSON.stringify(item.payload));
+          if (item.senderId !== authedSession.userId && ws.readyState === 1) {
+            ws.send(JSON.stringify(item.payload));
+          } else {
+            remaining.push(item);
+          }
         }
-        pendingQueue.delete(roomId);
+        if (remaining.length === 0) pendingQueue.delete(roomId);
+        else pendingQueue.set(roomId, remaining);
       }
 
       broadcastPeerCount(roomId);
@@ -357,7 +363,7 @@ wss.on('connection', (ws) => {
         cleanupQueue(roomId);
         if (!pendingQueue.has(roomId)) pendingQueue.set(roomId, []);
         const list = pendingQueue.get(roomId);
-        list.push({ ts: Date.now(), payload: data });
+        list.push({ ts: Date.now(), senderId: authedSession.userId, payload: data });
         if (list.length > MAX_QUEUE) list.shift();
       }
     }
