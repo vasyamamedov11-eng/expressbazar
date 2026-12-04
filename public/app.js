@@ -118,7 +118,6 @@
   const btnEnablePush = document.getElementById('btn-enable-push');
   const btnBack = document.getElementById('btn-back');
   const btnClearChat = document.getElementById('btn-clear-chat');
-  const btnDeleteUser = document.getElementById('btn-delete-user');
   const btnSettings = document.getElementById('btn-settings');
   const btnPanicList = document.getElementById('btn-panic-list');
   const btnPanicChat = document.getElementById('btn-panic-chat');
@@ -137,6 +136,8 @@
   const chkNotify = document.getElementById('chk-notify');
   const btnPushSettings = document.getElementById('btn-push-settings');
   const pushStatusText = document.getElementById('push-status-text');
+  const adminUsersSection = document.getElementById('admin-users-section');
+  const adminUsersList = document.getElementById('admin-users-list');
   const btnSaveSettings = document.getElementById('btn-save-settings');
   const btnCloseSettings = document.getElementById('btn-close-settings');
   const btnLogout = document.getElementById('btn-logout');
@@ -686,19 +687,6 @@
       meta.append(top, bottom);
       item.append(avatar, meta);
 
-      if (currentUser?.role === 'admin') {
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'del-user-btn';
-        delBtn.textContent = 'Sil';
-        delBtn.title = 'Bu şəxsi sil';
-        delBtn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          deleteUserRoom(r.chat.roomId);
-        });
-        item.appendChild(delBtn);
-      }
-
       item.addEventListener('click', () => openThread(r.chat.roomId));
       chatListEl.appendChild(item);
     }
@@ -767,8 +755,6 @@
     activeAvatar.textContent = r.chat.name.slice(0, 1);
     activeName.textContent = r.chat.name;
     updateActiveHeaderStatus();
-
-    btnDeleteUser.classList.toggle('hidden', currentUser?.role !== 'admin');
 
     waEmpty.classList.add('hidden');
     waThread.classList.remove('hidden');
@@ -1124,7 +1110,6 @@
   async function deleteUserRoom(roomId) {
     if (currentUser?.role !== 'admin' || !roomId || !runtimeRooms.has(roomId)) return;
     const r = runtimeRooms.get(roomId);
-    if (!confirm(`${r.chat.name} (@${r.chat.username}) hesabını silmək istəyirsiniz?`)) return;
     try {
       await api(`/api/admin/users/${r.chat.id}`, { method: 'DELETE' });
       if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1136,14 +1121,74 @@
       } else {
         renderChatList();
       }
+      renderSettingsUsersList();
     } catch (err) {
       alert(err.message);
     }
   }
 
-  btnDeleteUser.addEventListener('click', () => {
-    deleteUserRoom(activeRoomId);
-  });
+  function renderSettingsUsersList() {
+    const isAdmin = currentUser?.role === 'admin';
+    adminUsersSection.classList.toggle('hidden', !isAdmin);
+    if (!isAdmin) return;
+
+    adminUsersList.innerHTML = '';
+    const entries = Array.from(runtimeRooms.values());
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'modal-hint';
+      empty.textContent = 'Hələ heç bir istifadəçi yoxdur.';
+      adminUsersList.appendChild(empty);
+      return;
+    }
+
+    for (const r of entries) {
+      const row = document.createElement('div');
+      row.className = 'admin-user-row';
+
+      const top = document.createElement('div');
+      top.className = 'admin-user-top';
+      const label = document.createElement('span');
+      label.textContent = `${r.chat.name} (@${r.chat.username})`;
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'del-user-btn';
+      delBtn.textContent = 'Sil';
+
+      const confirmBox = document.createElement('div');
+      confirmBox.className = 'admin-confirm-box hidden';
+
+      const confirmInput = document.createElement('input');
+      confirmInput.type = 'text';
+      confirmInput.placeholder = `Təsdiq üçün '${r.chat.username}' yazın`;
+      confirmInput.autocomplete = 'off';
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'panic-btn';
+      confirmBtn.textContent = 'Təsdiqlə';
+
+      delBtn.addEventListener('click', () => {
+        confirmBox.classList.toggle('hidden');
+        confirmInput.value = '';
+        if (!confirmBox.classList.contains('hidden')) confirmInput.focus();
+      });
+
+      confirmBtn.addEventListener('click', () => {
+        if (confirmInput.value.trim().toLowerCase() !== r.chat.username.toLowerCase()) {
+          confirmInput.style.borderColor = '#ff453a';
+          return;
+        }
+        deleteUserRoom(r.chat.roomId);
+      });
+
+      top.append(label, delBtn);
+      confirmBox.append(confirmInput, confirmBtn);
+      row.append(top, confirmBox);
+      adminUsersList.appendChild(row);
+    }
+  }
 
   btnNewUser.addEventListener('click', () => {
     nuDisplay.value = '';
@@ -1183,6 +1228,7 @@
     chkSound.checked = soundEnabled;
     chkNotify.checked = notifyEnabled;
     updatePushUiStatus();
+    renderSettingsUsersList();
     settingsModal.classList.remove('hidden');
   });
 

@@ -875,6 +875,58 @@ html, body {
   color: #fff;
 }
 
+.admin-users-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-users-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wa-sub);
+}
+
+.admin-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.admin-user-row {
+  background: #2a3942;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-user-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.admin-confirm-box {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-confirm-box input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px !important;
+  font-size: 12.5px !important;
+}
+
 .wa-search-wrap {
   padding: 8px 12px;
   border-bottom: 1px solid var(--wa-border);

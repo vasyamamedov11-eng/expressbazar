@@ -209,7 +209,6 @@
               <option value="600">10 dəq</option>
             </select>
             <button id="btn-clear-chat" class="wa-icon-btn" title="Mesajları təmizlə">🗑</button>
-            <button id="btn-delete-user" class="del-user-btn hidden" title="Bu istifadəçini sil">Sil</button>
             <button id="btn-panic-chat" class="panic-btn" title="Təcili gizlət (ESC)">🔒 Gizlət</button>
           </div>
         </header>
@@ -277,6 +276,10 @@
       </label>
       <button id="btn-push-settings" class="secondary-btn" type="button">🔔 Arxa fon bildirişlərini aktiv et</button>
       <div id="push-status-text" class="modal-hint"></div>
+      <div id="admin-users-section" class="admin-users-section hidden">
+        <div class="admin-users-title">İstifadəçiləri idarə et</div>
+        <div id="admin-users-list" class="admin-users-list"></div>
+      </div>
       <div class="modal-actions">
         <button id="btn-logout" class="danger-btn" type="button">Hesabdan çıx</button>
         <button id="btn-close-settings" class="secondary-btn" type="button">Bağla</button>
