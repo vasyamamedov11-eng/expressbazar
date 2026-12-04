@@ -6,7 +6,7 @@
 
   let secretKeyword = (localStorage.getItem(STORAGE_KEYWORD) || 'chat').trim().toLowerCase();
   let soundEnabled = localStorage.getItem(STORAGE_SOUND) === '1';
-  let notifyEnabled = localStorage.getItem(STORAGE_NOTIFY) === '1';
+  let notifyEnabled = localStorage.getItem(STORAGE_NOTIFY) !== '0';
   let authToken = localStorage.getItem(STORAGE_TOKEN) || '';
 
   // === REAL ŞƏKİLLİ MƏHSUL KATALOQU (20 ÇEŞİD) ===
@@ -40,7 +40,15 @@
 
   // === ELEMENTLƏR ===
   const shopView = document.getElementById('shop-view');
+  const shopPromo = document.getElementById('shop-promo');
   const shopLogo = document.getElementById('shop-logo');
+  const promoToast = document.getElementById('promo-toast');
+  const ptImg = document.getElementById('pt-img');
+  const ptBadge = document.getElementById('pt-badge');
+  const ptTitle = document.getElementById('pt-title');
+  const ptSub = document.getElementById('pt-sub');
+  const ptViewBtn = document.getElementById('pt-view');
+  const ptCloseBtn = document.getElementById('pt-close');
   const shopSearchForm = document.getElementById('shop-search-form');
   const shopSearchInput = document.getElementById('shop-search-input');
   const shopSort = document.getElementById('shop-sort');
@@ -366,13 +374,47 @@
     } catch {}
   }
 
+  const PROMO_CODES = ['BAZAR50', 'VIP15', 'CHOICE30', 'FLASH40', 'EXPRESS20', 'KUPON25'];
+  let promoToastProduct = null;
+  let promoToastTimer = null;
+
+  ptCloseBtn.addEventListener('click', () => {
+    promoToast.classList.add('hidden');
+  });
+
+  ptViewBtn.addEventListener('click', () => {
+    promoToast.classList.add('hidden');
+    if (promoToastProduct) openProductModal(promoToastProduct);
+  });
+
   function showDisguisedNotification() {
+    const p = PRODUCTS[Math.floor(Math.random() * PRODUCTS.length)];
+    const code = PROMO_CODES[Math.floor(Math.random() * PROMO_CODES.length)];
+
+    // 1) Mağazanın yuxarı lentini və alt-sağ mal təqdimatı pəncərəsini yenilə
+    promoToastProduct = p;
+    ptImg.src = p.img;
+    ptBadge.textContent = `⚡ ${p.disc} Özəl Endirim • Kod: ${code}`;
+    ptTitle.textContent = p.title;
+    ptSub.textContent = `İndi cəmi ${p.price.toFixed(2)} ₼ (${p.old.toFixed(2)} ₼ əvəzinə)`;
+    promoToast.classList.remove('hidden');
+
+    if (shopPromo) {
+      shopPromo.textContent = `🎁 Yeni Təklif: ${p.title} (${p.disc}) — Promo kod: ${code}`;
+    }
+
+    if (promoToastTimer) clearTimeout(promoToastTimer);
+    promoToastTimer = setTimeout(() => {
+      promoToast.classList.add('hidden');
+    }, 10000);
+
+    // 2) Brauzer / telefon bildirişi (icazə verilibsə)
     if (!notifyEnabled || !('Notification' in window)) return;
     if (Notification.permission === 'granted') {
-      new Notification('ExpressBazar', {
-        body: 'Səbətinizdəki məhsulda yeni endirim var',
-        silent: true,
-        tag: 'shop-promo'
+      new Notification(`ExpressBazar • ${p.disc} Endirim`, {
+        body: `${p.title} cəmi ${p.price.toFixed(2)} ₼! Promo kod: ${code}`,
+        silent: false,
+        tag: 'shop-promo-' + code
       });
     }
   }
@@ -715,6 +757,10 @@
 
     renderChatList();
     connectWS();
+
+    if (notifyEnabled && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
 
     if (!isAdmin && runtimeRooms.size === 1) {
       const onlyRoomId = runtimeRooms.keys().next().value;

@@ -16,7 +16,7 @@
 <body>
   <!-- MAĞAZA EKRANI (ALIEXPRESS ÜSLUBLU KAMUFLYAJ) -->
   <div id="shop-view" class="shop-view">
-    <div class="shop-promo">
+    <div id="shop-promo" class="shop-promo">
       ⚡ Choice Həftəsi! 30₼ üzəri bütün sifarişlərdə pulsuz və sürətli çatdırılma
     </div>
 
@@ -74,6 +74,18 @@
       </div>
       <div id="shop-grid" class="shop-grid"></div>
     </section>
+
+    <!-- MAL TƏQDİMATI / ENDİRİM TOASTU (GİZLİ MESAJ SİQNALI) -->
+    <div id="promo-toast" class="promo-toast hidden">
+      <img id="pt-img" src="" alt="" />
+      <div class="pt-body">
+        <div id="pt-badge" class="pt-badge">⚡ Özəl Endirim • Promo kod: BAZAR50</div>
+        <div id="pt-title" class="pt-title"></div>
+        <div id="pt-sub" class="pt-sub"></div>
+      </div>
+      <button id="pt-view" class="pt-view-btn" type="button">Bax</button>
+      <button id="pt-close" class="pt-close-btn" type="button">✕</button>
+    </div>
   </div>
 
   <!-- MƏHSUL TƏFƏRRÜAT MODALI -->
@@ -252,7 +264,7 @@
       </label>
       <label class="checkbox-row">
         <input id="chk-notify" type="checkbox" />
-        <span>Kamuflyajlı bildiriş ("Səbətdə endirim var")</span>
+        <span>Mal təqdimatı / Promo kod bildirişi (gizli siqnal)</span>
       </label>
       <div class="modal-actions">
         <button id="btn-logout" class="danger-btn" type="button">Hesabdan çıx</button>
