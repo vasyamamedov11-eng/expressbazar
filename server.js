@@ -34,7 +34,7 @@ function saveStore(store) {
 
 const DEFAULT_ADMIN = {
   username: 'mecid',
-  displayName: 'Mən',
+  displayName: 'Bextiyar',
   passwordHash:
     '46d63442eadccac51df9547222f43085:f6967f25a8d18b61847cfa11edf9329da3b152f15f5538157efe19217f49a4a3d88fca8a23806438e79537b70f4733018b408f6cc2055082a7c9a59297690849'
 };
@@ -45,10 +45,10 @@ function seedFromEnv() {
 
   const adminLogin = String(process.env.ADMIN_LOGIN || '').trim().toLowerCase();
   const adminPass = String(process.env.ADMIN_PASS || '');
-  const adminName = String(process.env.ADMIN_NAME || 'Mən').trim() || 'Mən';
+  const adminName = String(process.env.ADMIN_NAME || 'Bextiyar').trim() || 'Bextiyar';
 
   if (adminLogin && adminPass) {
-    if (!store.admin || store.admin.username !== adminLogin) {
+    if (!store.admin || store.admin.username !== adminLogin || store.admin.displayName !== adminName) {
       store.admin = {
         username: adminLogin,
         displayName: adminName,
@@ -58,6 +58,9 @@ function seedFromEnv() {
     }
   } else if (!store.admin) {
     store.admin = { ...DEFAULT_ADMIN };
+    changed = true;
+  } else if (store.admin.username === 'mecid' && store.admin.displayName !== 'Bextiyar') {
+    store.admin.displayName = 'Bextiyar';
     changed = true;
   }
 
