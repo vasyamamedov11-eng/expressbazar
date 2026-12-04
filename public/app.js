@@ -744,9 +744,7 @@
 
     const isAdmin = currentUser?.role === 'admin';
     btnNewUser.classList.toggle('hidden', !isAdmin);
-    whoamiLabel.textContent = isAdmin
-      ? `Admin: ${currentUser.displayName}`
-      : `${currentUser.displayName}`;
+    whoamiLabel.textContent = currentUser?.displayName || '';
     emptyHintText.textContent = isAdmin
       ? 'Siyahıdan şəxs seçin və ya ＋ ilə yeni Login/Parol yaradın.'
       : 'Yazışmaq üçün siyahıdan söhbəti seçin.';
@@ -788,13 +786,13 @@
     }
 
     if (isSetupMode) {
-      authTitle.textContent = 'İlk Quraşdırma (Admin)';
-      authSubtitle.textContent = 'Öz Admin login və parolunuzu yaradın. Sonradan digər şəxslərə login/parol verə biləcəksiniz.';
+      authTitle.textContent = 'İlk Quraşdırma';
+      authSubtitle.textContent = 'Əsas hesabınız üçün login və parol təyin edin.';
       wrapDisplayName.classList.remove('hidden');
-      authSubmit.textContent = 'Admin Hesabı Yarat';
+      authSubmit.textContent = 'Hesabı Yarat';
     } else {
-      authTitle.textContent = 'Gizli Giriş';
-      authSubtitle.textContent = 'Sizə verilən login və parol ilə daxil olun.';
+      authTitle.textContent = 'Giriş';
+      authSubtitle.textContent = 'Login və parolunuzu daxil edin.';
       wrapDisplayName.classList.add('hidden');
       authSubmit.textContent = 'Daxil ol';
     }

@@ -28,6 +28,62 @@ function saveStore(store) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(store, null, 2), 'utf8');
 }
 
+function seedFromEnv() {
+  const adminLogin = String(process.env.ADMIN_LOGIN || '').trim().toLowerCase();
+  const adminPass = String(process.env.ADMIN_PASS || '');
+  const adminName = String(process.env.ADMIN_NAME || 'Mən').trim() || 'Mən';
+  if (!adminLogin || !adminPass) return;
+
+  const store = loadStore();
+  let changed = false;
+
+  if (!store.admin || store.admin.username !== adminLogin) {
+    store.admin = {
+      username: adminLogin,
+      displayName: adminName,
+      passwordHash: hashPassword(adminPass)
+    };
+    changed = true;
+  }
+
+  const rawUsers = String(process.env.CHAT_USERS || '').trim();
+  if (rawUsers) {
+    const entries = rawUsers.split(',').map((s) => s.trim()).filter(Boolean);
+    for (const entry of entries) {
+      const [uRaw, pRaw, ...nameParts] = entry.split(':');
+      const username = String(uRaw || '').trim().toLowerCase();
+      const password = String(pRaw || '');
+      const displayName = nameParts.join(':').trim() || username;
+      if (username.length < 2 || password.length < 2) continue;
+
+      if (!store.users.some((u) => u.username === username)) {
+        const roomId = crypto
+          .createHmac('sha256', adminPass)
+          .update(`room:${username}`)
+          .digest('hex')
+          .slice(0, 48);
+        const roomKey = crypto
+          .createHmac('sha256', adminPass)
+          .update(`key:${username}`)
+          .digest('base64');
+        store.users.push({
+          id: crypto.randomUUID(),
+          username,
+          displayName,
+          passwordHash: hashPassword(password),
+          roomId,
+          roomKey
+        });
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) saveStore(store);
+}
+
+seedFromEnv();
+
 function hashPassword(password, saltHex) {
   const salt = saltHex || crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
