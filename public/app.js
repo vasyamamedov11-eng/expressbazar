@@ -430,7 +430,13 @@
   const dec = new TextDecoder();
 
   function bufToB64(buf) {
-    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+    const bytes = new Uint8Array(buf);
+    const chunk = 0x8000;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
   }
 
   function b64ToBuf(b64) {
@@ -988,7 +994,12 @@
   });
 
   async function sendEncryptedMessage(payloadObj) {
-    if (!activeRoomId || !ws || ws.readyState !== WebSocket.OPEN || !wsAuthed) return false;
+    if (!activeRoomId) return false;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !wsAuthed) {
+      connectWS();
+      alert('Bağlantı yenilənir, 2 saniyə sonra yenidən göndərin.');
+      return false;
+    }
     const r = runtimeRooms.get(activeRoomId);
     if (!r) return false;
 
@@ -1026,7 +1037,7 @@
       const img = new Image();
       img.onload = () => {
         URL.revokeObjectURL(url);
-        const maxSide = 900;
+        const maxSide = 760;
         let { width, height } = img;
         if (width > maxSide || height > maxSide) {
           if (width >= height) {
@@ -1041,7 +1052,7 @@
         canvas.width = width;
         canvas.height = height;
         canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
+        resolve(canvas.toDataURL('image/jpeg', 0.68));
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
@@ -1135,15 +1146,19 @@
 
         const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
         const reader = new FileReader();
-        reader.onloadend = () => {
+        reader.onloadend = async () => {
           if (typeof reader.result === 'string') {
-            sendEncryptedMessage({ kind: 'audio', dataUrl: reader.result });
+            try {
+              await sendEncryptedMessage({ kind: 'audio', dataUrl: reader.result });
+            } catch {
+              alert('Səsli mesaj göndərilə bilmədi.');
+            }
           }
         };
         reader.readAsDataURL(blob);
       });
 
-      mediaRecorder.start();
+      mediaRecorder.start(250);
       btnVoice.classList.add('recording');
       btnVoice.textContent = '⏹';
       msgInput.placeholder = '🔴 Səs yazılır... 0:00 (bitirmək üçün ⏹ basın)';
