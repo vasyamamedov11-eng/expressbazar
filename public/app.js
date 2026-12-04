@@ -481,6 +481,16 @@
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const res = await fetch(url, { ...opts, headers });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && authToken && !url.startsWith('/api/auth/login')) {
+      authToken = '';
+      localStorage.removeItem(STORAGE_TOKEN);
+      currentUser = null;
+      if (isUnlocked) {
+        newUserModal.classList.add('hidden');
+        settingsModal.classList.add('hidden');
+        showAuthScreen();
+      }
+    }
     if (!res.ok) throw new Error(data.error || 'Xəta baş verdi');
     return data;
   }

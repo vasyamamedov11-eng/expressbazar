@@ -187,13 +187,62 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(candidate, 'hex'));
 }
 
-// Aktiv sessiyalar (server RAM-da): token -> { role, username, displayName, userId }
-const sessions = new Map();
+// HMAC-imzalı daimi sessiyalar (server yenidən başlasa belə token etibarlı qalır)
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  crypto.createHash('sha256').update(DEFAULT_ADMIN.passwordHash + ':expressbazar-session').digest('hex');
+const revokedTokens = new Set();
 
 function createSession(info) {
-  const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, { ...info, createdAt: Date.now() });
-  return token;
+  const payload = Buffer.from(
+    JSON.stringify({
+      role: info.role,
+      username: info.username,
+      displayName: info.displayName,
+      userId: info.userId,
+      iat: Date.now()
+    }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function getSessionFromToken(token) {
+  if (!token || revokedTokens.has(token)) return null;
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  let data;
+  try {
+    data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  const store = loadStore();
+  if (data.role === 'admin') {
+    if (!store.admin || store.admin.username !== data.username) return null;
+    return {
+      role: 'admin',
+      username: store.admin.username,
+      displayName: store.admin.displayName,
+      userId: 'admin'
+    };
+  }
+  const u = store.users.find((x) => x.id === data.userId && x.username === data.username);
+  if (!u) return null;
+  return {
+    role: 'user',
+    username: u.username,
+    displayName: u.displayName,
+    userId: u.id
+  };
 }
 
 function getAllowedChatsForSession(session, store) {
@@ -222,7 +271,7 @@ function getAllowedChatsForSession(session, store) {
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const session = sessions.get(token);
+  const session = getSessionFromToken(token);
   if (!session) {
     return res.status(401).json({ error: 'Sessiya etibarsızdır' });
   }
@@ -339,7 +388,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   const store = loadStore();
   const chats = getAllowedChatsForSession(req.session, store);
   if (req.session.role === 'user' && chats.length === 0) {
-    sessions.delete(req.token);
+    revokedTokens.add(req.token);
     return res.status(401).json({ error: 'Hesab silinib' });
   }
   res.json({
@@ -353,7 +402,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 });
 
 app.post('/api/auth/logout', requireAuth, (req, res) => {
-  sessions.delete(req.token);
+  revokedTokens.add(req.token);
   res.json({ ok: true });
 });
 
@@ -418,12 +467,7 @@ app.delete('/api/admin/users/:id', requireAuth, (req, res) => {
     savePushSubs(allPush);
   }
 
-  // Silinən istifadəçinin aktiv sessiyalarını və WebSocket-lərini bağla
-  for (const [tok, sess] of sessions.entries()) {
-    if (sess.userId === target.id) {
-      sessions.delete(tok);
-    }
-  }
+  // Silinən istifadəçinin aktiv WebSocket-lərini bağla (tokeni də getSessionFromToken artıq rədd edir)
   const roomMembers = rooms.get(target.roomId);
   if (roomMembers) {
     for (const client of roomMembers) {
@@ -475,7 +519,7 @@ wss.on('connection', (ws) => {
     }
 
     if (data.type === 'auth' && typeof data.token === 'string') {
-      const sess = sessions.get(data.token);
+      const sess = getSessionFromToken(data.token);
       if (!sess) {
         ws.send(JSON.stringify({ type: 'auth_err' }));
         return;
