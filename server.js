@@ -87,7 +87,7 @@ function requireAuth(req, res, next) {
 
 const app = express();
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'allow' }));
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true });

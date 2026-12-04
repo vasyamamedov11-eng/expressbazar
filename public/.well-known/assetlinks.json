@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.expressbazar.twa",
+        "sha256_cert_fingerprints": ["5B:1C:7B:78:DF:5F:17:F6:7C:70:29:FC:3E:58:FF:92:5A:2B:22:EA:79:19:5E:13:B2:65:A9:3C:4C:AB:83:7B"]
+      }
+    }]
