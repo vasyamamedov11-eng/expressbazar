@@ -3,11 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
+const webpush = require('web-push');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
+const PUSH_FILE = path.join(DATA_DIR, 'push.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -84,6 +87,77 @@ function seedFromEnv() {
 
 seedFromEnv();
 
+// === WEB PUSH (VAPID) ===
+function loadVapidKeys() {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    return {
+      publicKey: process.env.VAPID_PUBLIC_KEY.trim(),
+      privateKey: process.env.VAPID_PRIVATE_KEY.trim()
+    };
+  }
+  try {
+    const raw = fs.readFileSync(VAPID_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed.publicKey && parsed.privateKey) return parsed;
+  } catch {}
+  const keys = webpush.generateVAPIDKeys();
+  fs.writeFileSync(VAPID_FILE, JSON.stringify(keys, null, 2), 'utf8');
+  return keys;
+}
+
+const vapidKeys = loadVapidKeys();
+webpush.setVapidDetails('mailto:support@expressbazar.example', vapidKeys.publicKey, vapidKeys.privateKey);
+
+function loadPushSubs() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(PUSH_FILE, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePushSubs(subs) {
+  fs.writeFileSync(PUSH_FILE, JSON.stringify(subs, null, 2), 'utf8');
+}
+
+const PUSH_PROMOS = [
+  { title: 'ExpressBazar • -49% Endirim', body: 'TWS Pro Bluetooth Qulaqlıq cəmi 29.90 ₼! Promo kod: BAZAR50' },
+  { title: 'ExpressBazar • Günün Təklifi', body: 'Smart Saat Ultra AMOLED indi -50% endirimlə! Kod: FLASH40' },
+  { title: 'ExpressBazar • Sizə Özəl Kupon', body: 'Səbətinizdəki məhsulda əlavə endirim aktivləşdi • Kod: VIP15' },
+  { title: 'ExpressBazar • Choice Həftəsi', body: 'Klassik Polad Qol Saatı 49.00 ₼ • Pulsuz çatdırılma! Kod: CHOICE30' },
+  { title: 'ExpressBazar • Super Fürsət', body: 'LED Masaüstü Lampa cəmi 18.90 ₼! Promo kod: EXPRESS20' }
+];
+
+async function sendDisguisedPush(recipientUserId) {
+  const allSubs = loadPushSubs();
+  const list = allSubs[recipientUserId];
+  if (!Array.isArray(list) || list.length === 0) return;
+
+  const promo = PUSH_PROMOS[Math.floor(Math.random() * PUSH_PROMOS.length)];
+  const payload = JSON.stringify({ ...promo, url: '/' });
+  const alive = [];
+  let changed = false;
+
+  for (const sub of list) {
+    try {
+      await webpush.sendNotification(sub, payload);
+      alive.push(sub);
+    } catch (err) {
+      if (err.statusCode === 404 || err.statusCode === 410) {
+        changed = true;
+      } else {
+        alive.push(sub);
+      }
+    }
+  }
+
+  if (changed) {
+    allSubs[recipientUserId] = alive;
+    savePushSubs(allSubs);
+  }
+}
+
 function hashPassword(password, saltHex) {
   const salt = saltHex || crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -146,6 +220,26 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'allow' }));
 
 app.get('/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/push/public-key', (_req, res) => {
+  res.json({ publicKey: vapidKeys.publicKey });
+});
+
+app.post('/api/push/subscribe', requireAuth, (req, res) => {
+  const sub = req.body?.subscription;
+  if (!sub || !sub.endpoint) {
+    return res.status(400).json({ error: 'Etibarsız abunəlik' });
+  }
+  const allSubs = loadPushSubs();
+  const uid = req.session.userId;
+  if (!Array.isArray(allSubs[uid])) allSubs[uid] = [];
+  if (!allSubs[uid].some((s) => s.endpoint === sub.endpoint)) {
+    allSubs[uid].push(sub);
+    if (allSubs[uid].length > 5) allSubs[uid].shift();
+    savePushSubs(allSubs);
+  }
   res.json({ ok: true });
 });
 
@@ -421,6 +515,14 @@ wss.on('connection', (ws) => {
         const list = pendingQueue.get(roomId);
         list.push({ ts: Date.now(), senderId: authedSession.userId, payload: data });
         if (list.length > MAX_QUEUE) list.shift();
+
+        // Qarşı tərəf brauzerdə deyilsə, gizli promo Web Push göndər
+        const store = loadStore();
+        const roomUser = store.users.find((u) => u.roomId === roomId);
+        if (roomUser) {
+          const recipientId = authedSession.role === 'admin' ? roomUser.id : 'admin';
+          sendDisguisedPush(recipientId).catch(() => {});
+        }
       }
     }
   });

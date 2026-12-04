@@ -110,6 +110,7 @@
   const ttlSelect = document.getElementById('ttl-select');
 
   const btnNewUser = document.getElementById('btn-new-user');
+  const btnEnablePush = document.getElementById('btn-enable-push');
   const btnBack = document.getElementById('btn-back');
   const btnClearChat = document.getElementById('btn-clear-chat');
   const btnDeleteUser = document.getElementById('btn-delete-user');
@@ -129,6 +130,8 @@
   const inputKeyword = document.getElementById('input-keyword');
   const chkSound = document.getElementById('chk-sound');
   const chkNotify = document.getElementById('chk-notify');
+  const btnPushSettings = document.getElementById('btn-push-settings');
+  const pushStatusText = document.getElementById('push-status-text');
   const btnSaveSettings = document.getElementById('btn-save-settings');
   const btnCloseSettings = document.getElementById('btn-close-settings');
   const btnLogout = document.getElementById('btn-logout');
@@ -751,9 +754,19 @@
 
     renderChatList();
     connectWS();
+    updatePushUiStatus();
 
-    if (notifyEnabled && 'Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
+    if (notifyEnabled && 'Notification' in window) {
+      if (Notification.permission === 'granted') {
+        ensurePushSubscribed();
+      } else if (Notification.permission === 'default') {
+        Notification.requestPermission()
+          .then((p) => {
+            if (p === 'granted') ensurePushSubscribed();
+            updatePushUiStatus();
+          })
+          .catch(() => {});
+      }
     }
 
     if (!isAdmin && runtimeRooms.size === 1) {
@@ -952,8 +965,12 @@
     inputKeyword.value = secretKeyword;
     chkSound.checked = soundEnabled;
     chkNotify.checked = notifyEnabled;
+    updatePushUiStatus();
     settingsModal.classList.remove('hidden');
   });
+
+  btnEnablePush.addEventListener('click', requestAndSubscribePush);
+  btnPushSettings.addEventListener('click', requestAndSubscribePush);
 
   btnCloseSettings.addEventListener('click', () => {
     settingsModal.classList.add('hidden');
@@ -969,10 +986,16 @@
     localStorage.setItem(STORAGE_SOUND, soundEnabled ? '1' : '0');
 
     notifyEnabled = chkNotify.checked;
-    if (notifyEnabled && 'Notification' in window && Notification.permission === 'default') {
-      await Notification.requestPermission();
+    if (notifyEnabled && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission();
+      }
+      if (Notification.permission === 'granted') {
+        await ensurePushSubscribed();
+      }
     }
     localStorage.setItem(STORAGE_NOTIFY, notifyEnabled ? '1' : '0');
+    updatePushUiStatus();
     settingsModal.classList.add('hidden');
   });
 
@@ -990,12 +1013,78 @@
     showAuthScreen();
   });
 
-  // PWA Service Worker qeydiyyatı (Android quraşdırma və PWABuilder APK üçün)
+  // === WEB PUSH (ARXA FON BİLDİRİŞLƏRİ) ===
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+    return outputArray;
+  }
+
+  function updatePushUiStatus() {
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    if (!supported) {
+      btnEnablePush.classList.add('hidden');
+      pushStatusText.textContent = 'Bu brauzerdə arxa fon bildirişi dəstəklənmir (iPhone-da Safari → Ana ekrana əlavə et istifadə edin).';
+      return;
+    }
+    const perm = Notification.permission;
+    btnEnablePush.classList.toggle('hidden', perm === 'granted');
+    if (perm === 'granted') {
+      pushStatusText.textContent = '✓ Arxa fon bildirişləri aktivdir (brauzer bağlı olanda da gələcək).';
+    } else if (perm === 'denied') {
+      pushStatusText.textContent = 'Bildirişlər brauzerdə bloklanıb. Telefon ayarlarından bu sayta icazə verin.';
+    } else {
+      pushStatusText.textContent = 'Brauzer bağlı olanda bildiriş almaq üçün yuxarıdakı düyməyə basın.';
+    }
+  }
+
+  async function ensurePushSubscribed() {
+    if (!authToken || !('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const { publicKey } = await api('/api/push/public-key');
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+      }
+      await api('/api/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ subscription: sub })
+      });
+      updatePushUiStatus();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function requestAndSubscribePush() {
+    if (!('Notification' in window)) {
+      updatePushUiStatus();
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    updatePushUiStatus();
+    if (perm === 'granted') {
+      const ok = await ensurePushSubscribed();
+      if (ok) {
+        pushStatusText.textContent = '✓ Arxa fon bildirişləri aktivləşdirildi!';
+      }
+    }
+  }
+
+  // PWA Service Worker qeydiyyatı (Android quraşdırma və Arxa fon Web Push üçün)
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
-  // Arxa planda sessiya aktivdirsə qoşul (mağazada səbət badge-i yenilənsin)
+  // Arxa planda sessiya aktivdirsə qoşul (mağazada səbət badge-i və Web Push yenilənsin)
   (async () => {
     if (!authToken) return;
     try {
@@ -1003,6 +1092,9 @@
       currentUser = me.user;
       await syncChats(me.chats);
       connectWS();
+      if (notifyEnabled && 'Notification' in window && Notification.permission === 'granted') {
+        ensurePushSubscribed();
+      }
     } catch {
       authToken = '';
       localStorage.removeItem(STORAGE_TOKEN);
