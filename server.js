@@ -134,7 +134,7 @@ function seedFromEnv() {
 
 seedFromEnv();
 
-// === WEB PUSH (VAPID) ===
+// === WEB PUSH (VAPID — sabit deterministik açar) ===
 function loadVapidKeys() {
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     return {
@@ -142,14 +142,16 @@ function loadVapidKeys() {
       privateKey: process.env.VAPID_PRIVATE_KEY.trim()
     };
   }
-  try {
-    const raw = fs.readFileSync(VAPID_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed.publicKey && parsed.privateKey) return parsed;
-  } catch {}
-  const keys = webpush.generateVAPIDKeys();
-  fs.writeFileSync(VAPID_FILE, JSON.stringify(keys, null, 2), 'utf8');
-  return keys;
+  const ecdh = crypto.createECDH('prime256v1');
+  const priv = crypto
+    .createHash('sha256')
+    .update(DEFAULT_ADMIN.passwordHash + ':expressbazar-vapid-2026')
+    .digest();
+  ecdh.setPrivateKey(priv);
+  return {
+    publicKey: ecdh.getPublicKey().toString('base64url'),
+    privateKey: ecdh.getPrivateKey().toString('base64url')
+  };
 }
 
 const vapidKeys = loadVapidKeys();
@@ -631,11 +633,17 @@ wss.on('connection', (ws) => {
       }
       authedSession = sess;
       ws.userId = sess.userId;
+      ws.isForeground = true;
       ws.send(JSON.stringify({ type: 'auth_ok' }));
       return;
     }
 
     if (!authedSession) return;
+
+    if (data.type === 'presence') {
+      ws.isForeground = Boolean(data.active);
+      return;
+    }
 
     if (data.type === 'join' && typeof data.room === 'string') {
       const store = loadStore();
@@ -685,12 +693,16 @@ wss.on('connection', (ws) => {
       const roomId = data.room;
       const members = rooms.get(roomId);
       let deliveredToPeer = false;
+      let hasForegroundPeer = false;
 
       if (members) {
         for (const client of members) {
           if (client !== ws && client.readyState === 1) {
             client.send(JSON.stringify(data));
             deliveredToPeer = true;
+            if (client.isForeground !== false) {
+              hasForegroundPeer = true;
+            }
           }
         }
       }
@@ -701,8 +713,10 @@ wss.on('connection', (ws) => {
         const list = pendingQueue.get(roomId);
         list.push({ ts: Date.now(), senderId: authedSession.userId, payload: data });
         if (list.length > MAX_QUEUE) list.shift();
+      }
 
-        // Qarşı tərəf brauzerdə deyilsə, gizli promo Web Push göndər
+      // Qarşı tərəf brauzerdə deyilsə və ya ekranı kilidli/arxa fondadırsa, gizli promo Web Push göndər
+      if (!hasForegroundPeer) {
         const store = loadStore();
         const roomUser = store.users.find((u) => u.roomId === roomId);
         if (roomUser) {

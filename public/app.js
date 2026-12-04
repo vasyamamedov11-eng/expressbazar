@@ -642,6 +642,7 @@
 
       if (data.type === 'auth_ok') {
         wsAuthed = true;
+        ws.send(JSON.stringify({ type: 'presence', active: document.visibilityState === 'visible' }));
         for (const roomId of runtimeRooms.keys()) {
           ws.send(JSON.stringify({ type: 'join', room: roomId }));
         }
@@ -701,6 +702,20 @@
       if (authToken) setTimeout(connectWS, 2500);
     });
   }
+
+  function sendPresenceState() {
+    if (ws && ws.readyState === WebSocket.OPEN && wsAuthed) {
+      ws.send(JSON.stringify({ type: 'presence', active: document.visibilityState === 'visible' }));
+    }
+  }
+
+  document.addEventListener('visibilitychange', sendPresenceState);
+  window.addEventListener('pagehide', () => {
+    if (ws && ws.readyState === WebSocket.OPEN && wsAuthed) {
+      ws.send(JSON.stringify({ type: 'presence', active: false }));
+    }
+  });
+  window.addEventListener('pageshow', sendPresenceState);
 
   function scheduleAutoDelete(roomObj, msgId) {
     const ttlSec = parseInt(ttlSelect.value, 10);
