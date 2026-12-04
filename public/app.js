@@ -3,6 +3,8 @@
   const STORAGE_SOUND = 'shop_sound_v1';
   const STORAGE_NOTIFY = 'shop_notify_v1';
   const STORAGE_TOKEN = 'calc_session_token_v1';
+  const STORAGE_ADMIN_BACKUP = 'calc_admin_backup_v1';
+  const STORAGE_ADMIN_DELETED = 'calc_admin_deleted_v1';
 
   let secretKeyword = (localStorage.getItem(STORAGE_KEYWORD) || 'chat').trim().toLowerCase();
   let soundEnabled = localStorage.getItem(STORAGE_SOUND) === '1';
@@ -501,6 +503,61 @@
     return data;
   }
 
+  function loadAdminBackup() {
+    try {
+      const u = JSON.parse(localStorage.getItem(STORAGE_ADMIN_BACKUP) || '[]');
+      return Array.isArray(u) ? u : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function loadAdminDeleted() {
+    try {
+      const d = JSON.parse(localStorage.getItem(STORAGE_ADMIN_DELETED) || '[]');
+      return Array.isArray(d) ? d : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveAdminBackup(chats) {
+    if (currentUser?.role !== 'admin') return;
+    const deleted = new Set(loadAdminDeleted());
+    const map = new Map();
+    for (const c of loadAdminBackup()) {
+      if (c && c.username && !deleted.has(c.username)) map.set(c.username, c);
+    }
+    for (const c of chats) {
+      if (c && c.username && c.passwordHash && !deleted.has(c.username)) {
+        map.set(c.username, c);
+      }
+    }
+    localStorage.setItem(STORAGE_ADMIN_BACKUP, JSON.stringify(Array.from(map.values())));
+  }
+
+  async function syncAdminBackupIfNeeded(serverChats) {
+    if (currentUser?.role !== 'admin') return serverChats;
+    saveAdminBackup(serverChats);
+    const backup = loadAdminBackup();
+    const deletedUsernames = loadAdminDeleted();
+    const serverNames = new Set(serverChats.map((c) => c.username));
+    const missingOnServer = backup.some((b) => !serverNames.has(b.username));
+    const staleOnServer = deletedUsernames.some((u) => serverNames.has(u));
+    if (!missingOnServer && !staleOnServer) return serverChats;
+
+    try {
+      const res = await api('/api/admin/sync-users', {
+        method: 'POST',
+        body: JSON.stringify({ users: backup, deletedUsernames })
+      });
+      saveAdminBackup(res.chats || []);
+      return res.chats || serverChats;
+    } catch {
+      return serverChats;
+    }
+  }
+
   async function syncChats(chats) {
     const validIds = new Set(chats.map((c) => c.roomId));
     for (const rid of runtimeRooms.keys()) {
@@ -858,7 +915,8 @@
       try {
         const me = await api('/api/auth/me');
         currentUser = me.user;
-        await syncChats(me.chats);
+        const mergedChats = await syncAdminBackupIfNeeded(me.chats);
+        await syncChats(mergedChats);
         enterWhatsAppShell();
         return;
       } catch {
@@ -908,7 +966,8 @@
       authToken = data.token;
       localStorage.setItem(STORAGE_TOKEN, authToken);
       currentUser = data.user;
-      await syncChats(data.chats);
+      const mergedChats = await syncAdminBackupIfNeeded(data.chats);
+      await syncChats(mergedChats);
       enterWhatsAppShell();
     } catch (err) {
       authError.textContent = err.message;
@@ -1112,6 +1171,15 @@
     const r = runtimeRooms.get(roomId);
     try {
       await api(`/api/admin/users/${r.chat.id}`, { method: 'DELETE' });
+      const uname = r.chat.username;
+      const deleted = loadAdminDeleted();
+      if (!deleted.includes(uname)) {
+        deleted.push(uname);
+        localStorage.setItem(STORAGE_ADMIN_DELETED, JSON.stringify(deleted));
+      }
+      const nextBackup = loadAdminBackup().filter((c) => c.username !== uname);
+      localStorage.setItem(STORAGE_ADMIN_BACKUP, JSON.stringify(nextBackup));
+
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'leave', room: roomId }));
       }
@@ -1214,7 +1282,11 @@
         })
       });
       const existing = Array.from(runtimeRooms.values()).map((r) => r.chat);
-      await syncChats([...existing, data.chat]);
+      const nextChats = [...existing, data.chat];
+      const deleted = loadAdminDeleted().filter((u) => u !== data.chat.username);
+      localStorage.setItem(STORAGE_ADMIN_DELETED, JSON.stringify(deleted));
+      saveAdminBackup(nextChats);
+      await syncChats(nextChats);
       newUserModal.classList.add('hidden');
       openThread(data.chat.roomId);
     } catch (err) {
@@ -1353,7 +1425,8 @@
     try {
       const me = await api('/api/auth/me');
       currentUser = me.user;
-      await syncChats(me.chats);
+      const mergedChats = await syncAdminBackupIfNeeded(me.chats);
+      await syncChats(mergedChats);
       connectWS();
       if (notifyEnabled && 'Notification' in window && Notification.permission === 'granted') {
         ensurePushSubscribed();

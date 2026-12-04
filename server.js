@@ -226,16 +226,19 @@ const SESSION_SECRET =
 const revokedTokens = new Set();
 
 function createSession(info) {
-  const payload = Buffer.from(
-    JSON.stringify({
-      role: info.role,
-      username: info.username,
-      displayName: info.displayName,
-      userId: info.userId,
-      iat: Date.now()
-    }),
-    'utf8'
-  ).toString('base64url');
+  const payloadObj = {
+    role: info.role,
+    username: info.username,
+    displayName: info.displayName,
+    userId: info.userId,
+    iat: Date.now()
+  };
+  if (info.role === 'user' && info.roomId && info.roomKey) {
+    payloadObj.roomId = info.roomId;
+    payloadObj.roomKey = info.roomKey;
+    payloadObj.passwordHash = info.passwordHash || '';
+  }
+  const payload = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -267,7 +270,19 @@ function getSessionFromToken(token) {
       userId: 'admin'
     };
   }
-  const u = store.users.find((x) => x.id === data.userId && x.username === data.username);
+  let u = store.users.find((x) => x.id === data.userId && x.username === data.username);
+  if (!u && data.roomId && data.roomKey && !store.deletedUsernames.includes(data.username)) {
+    u = {
+      id: data.userId,
+      username: data.username,
+      displayName: data.displayName || data.username,
+      passwordHash: data.passwordHash || '',
+      roomId: data.roomId,
+      roomKey: data.roomKey
+    };
+    store.users.push(u);
+    saveStore(store);
+  }
   if (!u) return null;
   return {
     role: 'user',
@@ -283,6 +298,7 @@ function getAllowedChatsForSession(session, store) {
       id: u.id,
       username: u.username,
       name: u.displayName,
+      passwordHash: u.passwordHash,
       roomId: u.roomId,
       roomKey: u.roomKey
     }));
@@ -403,7 +419,10 @@ app.post('/api/auth/login', (req, res) => {
       role: 'user',
       username: user.username,
       displayName: user.displayName,
-      userId: user.id
+      userId: user.id,
+      passwordHash: user.passwordHash,
+      roomId: user.roomId,
+      roomKey: user.roomKey
     };
     const token = createSession(session);
     return res.json({
@@ -471,10 +490,64 @@ app.post('/api/admin/users', requireAuth, (req, res) => {
       id: newUser.id,
       username: newUser.username,
       name: newUser.displayName,
+      passwordHash: newUser.passwordHash,
       roomId: newUser.roomId,
       roomKey: newUser.roomKey
     }
   });
+});
+
+app.post('/api/admin/sync-users', requireAuth, (req, res) => {
+  if (req.session.role !== 'admin') {
+    return res.status(403).json({ error: 'İcazə yoxdur' });
+  }
+  const store = loadStore();
+  let changed = false;
+
+  const deletedList = Array.isArray(req.body?.deletedUsernames) ? req.body.deletedUsernames : [];
+  for (const rawName of deletedList) {
+    const uname = String(rawName || '').trim().toLowerCase();
+    if (!uname) continue;
+    if (!store.deletedUsernames.includes(uname)) {
+      store.deletedUsernames.push(uname);
+      changed = true;
+    }
+    const existing = store.users.find((u) => u.username === uname);
+    if (existing) {
+      store.users = store.users.filter((u) => u.username !== uname);
+      changed = true;
+      const roomMembers = rooms.get(existing.roomId);
+      if (roomMembers) {
+        for (const client of roomMembers) {
+          if (client.userId === existing.id && client.readyState === 1) {
+            client.send(JSON.stringify({ type: 'auth_err' }));
+            client.close();
+          }
+        }
+      }
+    }
+  }
+
+  const backupUsers = Array.isArray(req.body?.users) ? req.body.users : [];
+  for (const b of backupUsers) {
+    const uname = String(b?.username || '').trim().toLowerCase();
+    if (!uname || !b.id || !b.roomId || !b.roomKey || !b.passwordHash) continue;
+    if (store.deletedUsernames.includes(uname)) continue;
+    if (!store.users.some((u) => u.username === uname)) {
+      store.users.push({
+        id: String(b.id),
+        username: uname,
+        displayName: String(b.name || b.displayName || uname),
+        passwordHash: String(b.passwordHash),
+        roomId: String(b.roomId),
+        roomKey: String(b.roomKey)
+      });
+      changed = true;
+    }
+  }
+
+  if (changed) saveStore(store);
+  res.json({ chats: getAllowedChatsForSession(req.session, store) });
 });
 
 app.delete('/api/admin/users/:id', requireAuth, (req, res) => {
