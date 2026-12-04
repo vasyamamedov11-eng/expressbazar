@@ -403,11 +403,6 @@
       shopPromo.textContent = `🎁 Yeni Təklif: ${p.title} (${p.disc}) — Promo kod: ${code}`;
     }
 
-    if (promoToastTimer) clearTimeout(promoToastTimer);
-    promoToastTimer = setTimeout(() => {
-      promoToast.classList.add('hidden');
-    }, 10000);
-
     // 2) Brauzer / telefon bildirişi (icazə verilibsə)
     if (!notifyEnabled || !('Notification' in window)) return;
     if (Notification.permission === 'granted') {
@@ -740,6 +735,7 @@
     isShellOpen = true;
     unreadWhileHidden = 0;
     updateCartBadge();
+    promoToast.classList.add('hidden');
     shopView.classList.add('hidden');
     productModal.classList.add('hidden');
     cartModal.classList.add('hidden');
