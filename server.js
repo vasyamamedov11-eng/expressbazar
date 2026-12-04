@@ -28,8 +28,38 @@ function loadStore() {
   }
 }
 
+const UPSTASH_URL = String(process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const UPSTASH_TOKEN = String(process.env.UPSTASH_REDIS_REST_TOKEN || '');
+const HAS_UPSTASH = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+
+async function upstashGet(key) {
+  if (!HAS_UPSTASH) return null;
+  try {
+    const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+    });
+    const data = await res.json();
+    return data && typeof data.result === 'string' ? JSON.parse(data.result) : null;
+  } catch {
+    return null;
+  }
+}
+
+function upstashSet(key, obj) {
+  if (!HAS_UPSTASH) return;
+  fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(['SET', key, JSON.stringify(obj)])
+  }).catch(() => {});
+}
+
 function saveStore(store) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(store, null, 2), 'utf8');
+  upstashSet('expressbazar:store', store);
 }
 
 const DEFAULT_ADMIN = {
@@ -65,7 +95,8 @@ function seedFromEnv() {
   }
 
   const rawUsers = String(process.env.CHAT_USERS || '').trim();
-  if (rawUsers && adminPass) {
+  const hmacSeed = adminPass || DEFAULT_ADMIN.passwordHash;
+  if (rawUsers) {
     const entries = rawUsers.split(',').map((s) => s.trim()).filter(Boolean);
     for (const entry of entries) {
       const [uRaw, pRaw, ...nameParts] = entry.split(':');
@@ -77,12 +108,12 @@ function seedFromEnv() {
 
       if (!store.users.some((u) => u.username === username)) {
         const roomId = crypto
-          .createHmac('sha256', adminPass)
+          .createHmac('sha256', hmacSeed)
           .update(`room:${username}`)
           .digest('hex')
           .slice(0, 48);
         const roomKey = crypto
-          .createHmac('sha256', adminPass)
+          .createHmac('sha256', hmacSeed)
           .update(`key:${username}`)
           .digest('base64');
         store.users.push({
@@ -135,6 +166,7 @@ function loadPushSubs() {
 
 function savePushSubs(subs) {
   fs.writeFileSync(PUSH_FILE, JSON.stringify(subs, null, 2), 'utf8');
+  upstashSet('expressbazar:push', subs);
 }
 
 const PUSH_PROMOS = [
@@ -621,6 +653,20 @@ wss.on('connection', (ws) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+(async () => {
+  if (HAS_UPSTASH) {
+    const remoteStore = await upstashGet('expressbazar:store');
+    if (remoteStore && typeof remoteStore === 'object') {
+      fs.writeFileSync(USERS_FILE, JSON.stringify(remoteStore, null, 2), 'utf8');
+    }
+    const remotePush = await upstashGet('expressbazar:push');
+    if (remotePush && typeof remotePush === 'object') {
+      fs.writeFileSync(PUSH_FILE, JSON.stringify(remotePush, null, 2), 'utf8');
+    }
+    seedFromEnv();
+  }
+
+  server.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+})();
