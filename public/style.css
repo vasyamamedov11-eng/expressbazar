@@ -1106,7 +1106,7 @@ html, body {
   background: var(--wa-header);
 }
 
-.wa-composer input {
+.wa-composer input[type="text"] {
   flex: 1;
   background: #2a3942;
   color: var(--wa-text);
@@ -1115,11 +1115,65 @@ html, body {
   padding: 11px 14px;
   font-size: 15px;
   outline: none;
+  min-width: 0;
+}
+
+.wa-media-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 50%;
+  border: none;
+  background: #2a3942;
+  color: var(--wa-text);
+  font-size: 17px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wa-media-btn:hover {
+  background: #374853;
+}
+
+.wa-media-btn.recording {
+  background: var(--red);
+  color: #fff;
+  animation: recPulse 1s infinite;
+}
+
+@keyframes recPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+.msg-img {
+  max-width: min(240px, 64vw);
+  max-height: 260px;
+  border-radius: 8px;
+  display: block;
+  object-fit: cover;
+  cursor: pointer;
+}
+
+.msg-audio {
+  width: min(230px, 64vw);
+  height: 36px;
+  display: block;
+}
+
+.img-viewer-full {
+  max-width: 94vw;
+  max-height: 90vh;
+  border-radius: 10px;
+  object-fit: contain;
 }
 
 .wa-send-btn {
   width: 42px;
   height: 42px;
+  min-width: 42px;
   border-radius: 50%;
   border: none;
   background: var(--wa-green);

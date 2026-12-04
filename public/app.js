@@ -106,7 +106,12 @@
   const activeStatus = document.getElementById('active-status');
   const messagesEl = document.getElementById('messages');
   const msgForm = document.getElementById('msg-form');
+  const photoInput = document.getElementById('photo-input');
+  const btnPhoto = document.getElementById('btn-photo');
+  const btnVoice = document.getElementById('btn-voice');
   const msgInput = document.getElementById('msg-input');
+  const imgViewerModal = document.getElementById('img-viewer-modal');
+  const imgViewerSrc = document.getElementById('img-viewer-src');
   const ttlSelect = document.getElementById('ttl-select');
 
   const btnNewUser = document.getElementById('btn-new-user');
@@ -568,8 +573,9 @@
           const payload = await decryptForRoom(r.aesKey, data.iv, data.ct);
           const msgItem = {
             id: crypto.randomUUID(),
-            text: payload.text,
-            isMe: false,
+            kind: payload.kind || 'text',
+            text: payload.text || '',
+            dataUrl: payload.dataUrl || '',
             ts: payload.ts || Date.now()
           };
           r.messages.push(msgItem);
@@ -660,9 +666,14 @@
       bottom.className = 'wa-chat-bottom';
       const prevEl = document.createElement('div');
       prevEl.className = 'wa-chat-preview';
-      prevEl.textContent = lastMsg
-        ? (lastMsg.isMe ? `Siz: ${lastMsg.text}` : lastMsg.text)
-        : 'Şifrəli söhbət hazırdır';
+      if (lastMsg) {
+        const prefix = lastMsg.isMe ? 'Siz: ' : '';
+        if (lastMsg.kind === 'image') prevEl.textContent = `${prefix}📷 Şəkil`;
+        else if (lastMsg.kind === 'audio') prevEl.textContent = `${prefix}🎤 Səsli mesaj`;
+        else prevEl.textContent = `${prefix}${lastMsg.text}`;
+      } else {
+        prevEl.textContent = 'Şifrəli söhbət hazırdır';
+      }
       bottom.appendChild(prevEl);
 
       if (r.unread > 0) {
@@ -714,14 +725,34 @@
       const div = document.createElement('div');
       div.className = `msg ${m.isMe ? 'me' : 'them'}`;
 
-      const body = document.createElement('div');
-      body.textContent = m.text;
+      if (m.kind === 'image' && m.dataUrl) {
+        const img = document.createElement('img');
+        img.className = 'msg-img';
+        img.src = m.dataUrl;
+        img.alt = '';
+        img.addEventListener('click', () => {
+          imgViewerSrc.src = m.dataUrl;
+          imgViewerModal.classList.remove('hidden');
+        });
+        div.appendChild(img);
+      } else if (m.kind === 'audio' && m.dataUrl) {
+        const audio = document.createElement('audio');
+        audio.className = 'msg-audio';
+        audio.controls = true;
+        audio.preload = 'metadata';
+        audio.src = m.dataUrl;
+        div.appendChild(audio);
+      } else {
+        const body = document.createElement('div');
+        body.textContent = m.text;
+        div.appendChild(body);
+      }
 
       const meta = document.createElement('div');
       meta.className = 'msg-meta';
       meta.textContent = formatTime(m.ts);
 
-      div.append(body, meta);
+      div.appendChild(meta);
       messagesEl.appendChild(div);
     }
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -854,6 +885,7 @@
   }
 
   function panicHide() {
+    stopVoiceRecording(true);
     isUnlocked = false;
     isShellOpen = false;
     if (ttlSelect.value === '0') {
@@ -864,6 +896,7 @@
       messagesEl.innerHTML = '';
     }
     activeRoomId = null;
+    imgViewerModal.classList.add('hidden');
     settingsModal.classList.add('hidden');
     newUserModal.classList.add('hidden');
     authView.classList.add('hidden');
@@ -909,25 +942,176 @@
     }
   });
 
+  async function sendEncryptedMessage(payloadObj) {
+    if (!activeRoomId || !ws || ws.readyState !== WebSocket.OPEN || !wsAuthed) return false;
+    const r = runtimeRooms.get(activeRoomId);
+    if (!r) return false;
+
+    const ts = Date.now();
+    const encrypted = await encryptForRoom(r.aesKey, { ...payloadObj, ts });
+    ws.send(JSON.stringify({ type: 'msg', room: activeRoomId, ...encrypted }));
+
+    const msgItem = {
+      id: crypto.randomUUID(),
+      kind: payloadObj.kind || 'text',
+      text: payloadObj.text || '',
+      dataUrl: payloadObj.dataUrl || '',
+      isMe: true,
+      ts
+    };
+    r.messages.push(msgItem);
+    scheduleAutoDelete(r, msgItem.id);
+    renderActiveMessages();
+    renderChatList();
+    return true;
+  }
+
   msgForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = msgInput.value.trim();
-    if (!text || !activeRoomId || !ws || ws.readyState !== WebSocket.OPEN || !wsAuthed) return;
+    if (!text) return;
+    const ok = await sendEncryptedMessage({ kind: 'text', text });
+    if (ok) msgInput.value = '';
+  });
 
-    const r = runtimeRooms.get(activeRoomId);
-    if (!r) return;
+  // === ŞƏKİL GÖNDƏRMƏ ===
+  function compressImageToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const maxSide = 900;
+        let { width, height } = img;
+        if (width > maxSide || height > maxSide) {
+          if (width >= height) {
+            height = Math.round((height * maxSide) / width);
+            width = maxSide;
+          } else {
+            width = Math.round((width * maxSide) / height);
+            height = maxSide;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('Şəkil oxunmadı'));
+      };
+      img.src = url;
+    });
+  }
 
-    const ts = Date.now();
-    const encrypted = await encryptForRoom(r.aesKey, { text, ts });
-    ws.send(JSON.stringify({ type: 'msg', room: activeRoomId, ...encrypted }));
+  btnPhoto.addEventListener('click', () => {
+    if (!activeRoomId) return;
+    photoInput.value = '';
+    photoInput.click();
+  });
 
-    const msgItem = { id: crypto.randomUUID(), text, isMe: true, ts };
-    r.messages.push(msgItem);
-    scheduleAutoDelete(r, msgItem.id);
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      await sendEncryptedMessage({ kind: 'image', dataUrl });
+    } catch {
+      alert('Şəkil göndərilə bilmədi.');
+    }
+  });
 
-    msgInput.value = '';
-    renderActiveMessages();
-    renderChatList();
+  imgViewerModal.addEventListener('click', () => {
+    imgViewerModal.classList.add('hidden');
+    imgViewerSrc.src = '';
+  });
+
+  // === SƏSLİ MESAJ YAZMA ===
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let recordStream = null;
+  let recordTimer = null;
+  let recordSeconds = 0;
+  let discardRecording = false;
+
+  function stopVoiceRecording(discard = false) {
+    discardRecording = discard;
+    if (recordTimer) {
+      clearInterval(recordTimer);
+      recordTimer = null;
+    }
+    btnVoice.classList.remove('recording');
+    btnVoice.textContent = '🎤';
+    msgInput.placeholder = 'Mesaj yazın';
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.stop();
+    } else if (recordStream) {
+      recordStream.getTracks().forEach((t) => t.stop());
+      recordStream = null;
+    }
+  }
+
+  btnVoice.addEventListener('click', async () => {
+    if (!activeRoomId) return;
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      stopVoiceRecording(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      alert('Bu brauzerdə səs yazma dəstəklənmir.');
+      return;
+    }
+
+    try {
+      recordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeTypes = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+      const chosenMime = mimeTypes.find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
+      mediaRecorder = chosenMime
+        ? new MediaRecorder(recordStream, { mimeType: chosenMime })
+        : new MediaRecorder(recordStream);
+
+      audioChunks = [];
+      discardRecording = false;
+      recordSeconds = 0;
+
+      mediaRecorder.addEventListener('dataavailable', (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+      });
+
+      mediaRecorder.addEventListener('stop', () => {
+        if (recordStream) {
+          recordStream.getTracks().forEach((t) => t.stop());
+          recordStream = null;
+        }
+        if (discardRecording || audioChunks.length === 0) return;
+
+        const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            sendEncryptedMessage({ kind: 'audio', dataUrl: reader.result });
+          }
+        };
+        reader.readAsDataURL(blob);
+      });
+
+      mediaRecorder.start();
+      btnVoice.classList.add('recording');
+      btnVoice.textContent = '⏹';
+      msgInput.placeholder = '🔴 Səs yazılır... 0:00 (bitirmək üçün ⏹ basın)';
+      recordTimer = setInterval(() => {
+        recordSeconds += 1;
+        const m = Math.floor(recordSeconds / 60);
+        const s = String(recordSeconds % 60).padStart(2, '0');
+        msgInput.placeholder = `🔴 Səs yazılır... ${m}:${s} (bitirmək üçün ⏹ basın)`;
+        if (recordSeconds >= 45) stopVoiceRecording(false);
+      }, 1000);
+    } catch {
+      alert('Mikrofona icazə verilmədi.');
+    }
   });
 
   btnClearChat.addEventListener('click', () => {

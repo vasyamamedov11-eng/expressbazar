@@ -217,12 +217,20 @@
         <div id="messages" class="wa-messages"></div>
 
         <form id="msg-form" class="wa-composer">
+          <input id="photo-input" type="file" accept="image/*" class="hidden" />
+          <button id="btn-photo" type="button" class="wa-media-btn" title="Şəkil göndər">📷</button>
+          <button id="btn-voice" type="button" class="wa-media-btn" title="Səsli mesaj">🎤</button>
           <input id="msg-input" type="text" placeholder="Mesaj yazın" autocomplete="off" />
           <button type="submit" class="wa-send-btn" title="Göndər">➤</button>
         </form>
       </div>
     </main>
   </section>
+
+  <!-- ŞƏKİL BAXIŞ MODALI -->
+  <div id="img-viewer-modal" class="modal hidden">
+    <img id="img-viewer-src" class="img-viewer-full" src="" alt="" />
+  </div>
 
   <!-- ADMİN: YENİ İSTİFADƏÇİ YARATMA MODALI -->
   <div id="new-user-modal" class="modal hidden">
