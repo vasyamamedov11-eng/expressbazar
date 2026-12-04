@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ExpressBazar" />
+  <meta name="theme-color" content="#ff4747" />
+  <title>ExpressBazar — Onlayn Alış-veriş</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- MAĞAZA EKRANI (ALIEXPRESS ÜSLUBLU KAMUFLYAJ) -->
+  <div id="shop-view" class="shop-view">
+    <div class="shop-promo">
+      ⚡ Choice Həftəsi! 30₼ üzəri bütün sifarişlərdə pulsuz və sürətli çatdırılma
+    </div>
+
+    <header class="shop-header">
+      <div class="shop-logo" id="shop-logo">
+        <span class="logo-express">Express</span><span class="logo-bazar">Bazar</span>
+      </div>
+
+      <form id="shop-search-form" class="shop-search">
+        <input id="shop-search-input" type="text" placeholder="Məhsul axtar... (məs: qulaqlıq, saat, çanta)" autocomplete="off" />
+        <button type="submit" class="shop-search-btn" title="Axtar">🔍</button>
+      </form>
+
+      <div class="shop-header-right">
+        <button id="shop-cart-btn" class="shop-cart-btn" type="button" title="Səbət">
+          🛒 <span id="shop-cart-badge" class="shop-cart-badge">0</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="shop-cats" id="shop-cats">
+      <button class="cat-pill active" data-cat="all">Hamısı</button>
+      <button class="cat-pill" data-cat="Elektronika">Elektronika</button>
+      <button class="cat-pill" data-cat="Saatlar">Saatlar</button>
+      <button class="cat-pill" data-cat="Ev">Ev və Ofis</button>
+      <button class="cat-pill" data-cat="Aksesuar">Aksesuar</button>
+      <button class="cat-pill" data-cat="Geyim">Geyim və Ayaqqabı</button>
+    </nav>
+
+    <div class="shop-banner">
+      <div>
+        <div class="banner-tag">SUPER TƏKLİFLƏR • 2026</div>
+        <h2>Seçilmiş Məhsullarda -60%-ə qədər Böyük Endirim</h2>
+        <p>Orijinal brendlər • 14 gün qaytarma zəmanəti • Sürətli çatdırılma</p>
+      </div>
+      <div class="banner-preview">
+        <img src="/images/p1.jpg" alt="" />
+        <img src="/images/p5.jpg" alt="" />
+        <img src="/images/p13.jpg" alt="" />
+      </div>
+    </div>
+
+    <section class="shop-section">
+      <div class="shop-section-head">
+        <div>
+          <h3 id="shop-grid-title">Sizin üçün seçilmişlər</h3>
+          <span id="shop-count" class="shop-count"></span>
+        </div>
+        <select id="shop-sort" class="shop-sort" title="Sıralama">
+          <option value="popular">Populyarlığa görə</option>
+          <option value="price_asc">Ucuzdan bahaya</option>
+          <option value="price_desc">Bahadan ucuza</option>
+          <option value="rating">Reytinqə görə</option>
+        </select>
+      </div>
+      <div id="shop-grid" class="shop-grid"></div>
+    </section>
+  </div>
+
+  <!-- MƏHSUL TƏFƏRRÜAT MODALI -->
+  <div id="product-modal" class="modal hidden">
+    <div class="shop-modal-card">
+      <button id="pm-close" class="shop-modal-close" type="button">✕</button>
+      <div class="pm-img-wrap">
+        <img id="pm-img" src="" alt="" />
+      </div>
+      <div class="pm-body">
+        <span id="pm-tag" class="pm-tag">Choice</span>
+        <h3 id="pm-title"></h3>
+        <div id="pm-meta" class="pm-meta"></div>
+        <div class="pm-price-row">
+          <span id="pm-price" class="product-price"></span>
+          <span id="pm-old" class="product-old"></span>
+          <span id="pm-disc" class="pm-disc"></span>
+        </div>
+        <p id="pm-desc" class="pm-desc"></p>
+        <div class="pm-shipping">🚚 Pulsuz çatdırılma • Təxmini 3–7 iş günü</div>
+        <button id="pm-add" class="pm-add-btn" type="button">Səbətə əlavə et</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SƏBƏT MODALI -->
+  <div id="cart-modal" class="modal hidden">
+    <div class="shop-modal-card">
+      <div class="cart-head">
+        <h3>Səbətim</h3>
+        <button id="cart-close" class="shop-modal-close static" type="button">✕</button>
+      </div>
+      <div id="cart-items" class="cart-items"></div>
+      <div class="cart-footer">
+        <div class="cart-total-row">
+          <span>Cəmi məbləğ:</span>
+          <strong id="cart-total">0.00 ₼</strong>
+        </div>
+        <div class="cart-btns">
+          <button id="cart-clear" class="secondary-btn" type="button">Təmizlə</button>
+          <button id="cart-checkout" class="pm-add-btn" type="button">Sifarişi rəsmiləşdir</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GİRİŞ / İLK QURAŞDIRMA EKRANI -->
+  <section id="auth-view" class="auth-view hidden">
+    <div class="auth-topbar">
+      <button id="btn-panic-auth" class="panic-btn" title="Təcili gizlət (ESC)">🔒 Gizlət</button>
+    </div>
+    <div class="auth-card">
+      <div class="auth-logo">💬</div>
+      <h2 id="auth-title">Gizli Giriş</h2>
+      <p id="auth-subtitle" class="auth-sub">Sizə verilən login və parol ilə daxil olun.</p>
+
+      <form id="auth-form" class="auth-form">
+        <label id="wrap-display-name" class="hidden">
+          <span>Qarşı tərəfdə görünəcək adınız</span>
+          <input id="auth-display-name" type="text" placeholder="Məs: Mən" maxlength="24" autocomplete="off" />
+        </label>
+        <label>
+          <span>Login</span>
+          <input id="auth-username" type="text" placeholder="Login" autocomplete="off" required />
+        </label>
+        <label>
+          <span>Parol</span>
+          <input id="auth-password" type="password" placeholder="Parol" autocomplete="off" required />
+        </label>
+        <div id="auth-error" class="auth-error hidden"></div>
+        <button id="auth-submit" type="submit" class="primary-btn full-btn">Daxil ol</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- WHATSAPP ÜSLUBLU ÇAT EKRANI -->
+  <section id="wa-shell" class="wa-shell hidden">
+    <aside id="wa-sidebar" class="wa-sidebar">
+      <header class="wa-header">
+        <div>
+          <div class="wa-brand">Söhbətlər</div>
+          <div id="whoami-label" class="wa-whoami"></div>
+        </div>
+        <div class="wa-header-actions">
+          <button id="btn-new-user" class="wa-icon-btn hidden" title="Yeni istifadəçi (Login/Parol) yarat">＋</button>
+          <button id="btn-settings" class="wa-icon-btn" title="Ayarlar">⚙</button>
+          <button id="btn-panic-list" class="panic-btn" title="Təcili gizlət (ESC)">🔒</button>
+        </div>
+      </header>
+
+      <div class="wa-search-wrap">
+        <input id="chat-search" type="text" placeholder="Axtar..." autocomplete="off" />
+      </div>
+
+      <div id="chat-list" class="wa-chat-list"></div>
+    </aside>
+
+    <main id="wa-main" class="wa-main mobile-hidden">
+      <div id="wa-empty" class="wa-empty">
+        <div class="wa-empty-box">
+          <div class="wa-empty-icon">💬</div>
+          <h3>Gizli Söhbətlər</h3>
+          <p id="empty-hint-text">Yazışmaq üçün siyahıdan şəxs seçin.</p>
+        </div>
+      </div>
+
+      <div id="wa-thread" class="wa-thread hidden">
+        <header class="wa-thread-header">
+          <button id="btn-back" class="wa-back-btn" title="Siyahıya qayıt">←</button>
+          <div id="active-avatar" class="wa-avatar">A</div>
+          <div class="wa-thread-info">
+            <div id="active-name" class="wa-thread-name">Şəxs</div>
+            <div id="active-status" class="wa-thread-status">yoxlanılır...</div>
+          </div>
+          <div class="wa-thread-actions">
+            <select id="ttl-select" class="ttl-select" title="Avtomatik silinmə">
+              <option value="0">Çıxanda sil</option>
+              <option value="30">30 san</option>
+              <option value="120">2 dəq</option>
+              <option value="600">10 dəq</option>
+            </select>
+            <button id="btn-clear-chat" class="wa-icon-btn" title="Mesajları təmizlə">🗑</button>
+            <button id="btn-delete-user" class="wa-icon-btn danger-txt hidden" title="Bu istifadəçini sil">✕</button>
+            <button id="btn-panic-chat" class="panic-btn" title="Təcili gizlət (ESC)">🔒 Gizlət</button>
+          </div>
+        </header>
+
+        <div id="messages" class="wa-messages"></div>
+
+        <form id="msg-form" class="wa-composer">
+          <input id="msg-input" type="text" placeholder="Mesaj yazın" autocomplete="off" />
+          <button type="submit" class="wa-send-btn" title="Göndər">➤</button>
+        </form>
+      </div>
+    </main>
+  </section>
+
+  <!-- ADMİN: YENİ İSTİFADƏÇİ YARATMA MODALI -->
+  <div id="new-user-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Yeni İstifadəçi Yarat</h3>
+      <p class="modal-hint">
+        Bu şəxsə verəcəyiniz <strong>Login</strong> və <strong>Parolu</strong> təyin edin. O, yalnız sizinlə yazışa biləcək və başqa istifadəçiləri görməyəcək.
+      </p>
+      <label>
+        <span>Sizdə görünəcək ad (məs: Şəxs 1)</span>
+        <input id="nu-display" type="text" placeholder="Məs: Şəxs 1" maxlength="24" autocomplete="off" />
+      </label>
+      <label>
+        <span>Login (ona verəcəyiniz)</span>
+        <input id="nu-username" type="text" placeholder="Məs: sexs1" maxlength="24" autocomplete="off" />
+      </label>
+      <label>
+        <span>Parol (ona verəcəyiniz)</span>
+        <input id="nu-password" type="text" placeholder="Məs: 7788" maxlength="32" autocomplete="off" />
+      </label>
+      <div id="nu-error" class="auth-error hidden"></div>
+      <div class="modal-actions">
+        <button id="btn-cancel-nu" class="secondary-btn" type="button">Ləğv et</button>
+        <button id="btn-create-nu" class="primary-btn" type="button">Yarat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AYARLAR MODALI -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Ayarlar</h3>
+      <label>
+        <span>Gizli axtarış sözü (mağazada çatı açan söz)</span>
+        <input id="input-keyword" type="text" maxlength="24" placeholder="chat" autocomplete="off" />
+      </label>
+      <label class="checkbox-row">
+        <input id="chk-sound" type="checkbox" />
+        <span>Mağaza ekranında xırda səs siqnalı</span>
+      </label>
+      <label class="checkbox-row">
+        <input id="chk-notify" type="checkbox" />
+        <span>Kamuflyajlı bildiriş ("Səbətdə endirim var")</span>
+      </label>
+      <div class="modal-actions">
+        <button id="btn-logout" class="danger-btn" type="button">Hesabdan çıx</button>
+        <button id="btn-close-settings" class="secondary-btn" type="button">Bağla</button>
+        <button id="btn-save-settings" class="primary-btn" type="button">Yadda saxla</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

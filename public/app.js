@@ -1,0 +1,971 @@
+(() => {
+  const STORAGE_KEYWORD = 'shop_secret_keyword_v1';
+  const STORAGE_SOUND = 'shop_sound_v1';
+  const STORAGE_NOTIFY = 'shop_notify_v1';
+  const STORAGE_TOKEN = 'calc_session_token_v1';
+
+  let secretKeyword = (localStorage.getItem(STORAGE_KEYWORD) || 'chat').trim().toLowerCase();
+  let soundEnabled = localStorage.getItem(STORAGE_SOUND) === '1';
+  let notifyEnabled = localStorage.getItem(STORAGE_NOTIFY) === '1';
+  let authToken = localStorage.getItem(STORAGE_TOKEN) || '';
+
+  // === REAL ŞƏKİLLİ MƏHSUL KATALOQU (20 ÇEŞİD) ===
+  const PRODUCTS = [
+    { id: 1, title: 'TWS Pro ANC Simsiz Bluetooth Qulaqlıq', cat: 'Elektronika', img: '/images/p1.jpg', price: 29.90, old: 59.00, disc: '-49%', sold: '1.4k+ satılıb', rating: 4.9, choice: true, desc: 'Aktiv səs-küy ləğvi (ANC), 24 saat batareya ömrü və sürətli USB-C şarj qutusu.' },
+    { id: 2, title: 'Smart Saat Ultra AMOLED Ekran GPS', cat: 'Saatlar', img: '/images/p5.jpg', price: 44.50, old: 89.00, disc: '-50%', sold: '920+ satılıb', rating: 4.8, choice: true, desc: 'Parlaq AMOLED ekran, zəng və bildiriş dəstəyi, su keçirməyən korpus.' },
+    { id: 3, title: 'Mexaniki 65% RGB Oyun Klaviaturası', cat: 'Elektronika', img: '/images/p2.jpg', price: 54.00, old: 95.00, disc: '-43%', sold: '410+ satılıb', rating: 4.9, choice: false, desc: 'Kompakt 65% dizayn, 16 milyon RGB işıqlandırma, səssiz qırmızı switch-lər.' },
+    { id: 4, title: 'LED Masaüstü Sensorlu Oxu Lampası', cat: 'Ev', img: '/images/p9.jpg', price: 18.90, old: 34.00, disc: '-44%', sold: '2.1k+ satılıb', rating: 4.7, choice: true, desc: '3 işıq temperaturu rejimi, göz qoruyucu LED və qatlanan alüminium gövdə.' },
+    { id: 5, title: 'Su Keçirməyən Noutbuk Bel Çantası 15.6"', cat: 'Aksesuar', img: '/images/p7.jpg', price: 36.00, old: 65.00, disc: '-45%', sold: '780+ satılıb', rating: 4.8, choice: true, desc: '15.6 düymə qədər noutbuk bölməsi, xarici USB portu və zərbəyə davamlı parça.' },
+    { id: 6, title: 'Erqonomik Simsiz Ofis və Oyun Siçanı', cat: 'Elektronika', img: '/images/p3.jpg', price: 22.50, old: 42.00, disc: '-46%', sold: '1.1k+ satılıb', rating: 4.8, choice: false, desc: 'İkili Bluetooth + 2.4GHz bağlantı, səssiz klik və metal diyircək.' },
+    { id: 7, title: 'Klassik Polad Kvars Qol Saatı Mavi Siferblat', cat: 'Saatlar', img: '/images/p6.jpg', price: 49.00, old: 98.00, disc: '-50%', sold: '540+ satılıb', rating: 4.9, choice: true, desc: 'Paslanmayan polad kəmər, cızılmayan mineral şüşə və 5ATM suya davamlılıq.' },
+    { id: 8, title: 'Termos Fincan Paslanmayan Polad 500ml', cat: 'Ev', img: '/images/p10.jpg', price: 16.50, old: 29.00, disc: '-43%', sold: '1.8k+ satılıb', rating: 4.8, choice: true, desc: '12 saat isti, 24 saat soyuq saxlayır. Avtomobil fincan yerinə tam uyğundur.' },
+    { id: 9, title: 'Yüngül İdman və Gündəlik Qaçış Ayaqqabısı', cat: 'Geyim', img: '/images/p13.jpg', price: 42.00, old: 84.00, disc: '-50%', sold: '670+ satılıb', rating: 4.7, choice: true, desc: 'Nəfəs alan torlu üst material və yumşaq amortizasiyalı altlıq.' },
+    { id: 10, title: 'Polarizasiyalı Klassik Qara Gün Eynəyi UV400', cat: 'Geyim', img: '/images/p14.jpg', price: 14.90, old: 32.00, disc: '-53%', sold: '2.4k+ satılıb', rating: 4.8, choice: false, desc: 'Tam UV400 qoruma, günəş parıltısını kəsən polarizə linza və sərt qutu.' },
+    { id: 11, title: 'Portativ Bluetooth Dinamik Suya Davamlı', cat: 'Elektronika', img: '/images/p4.jpg', price: 34.90, old: 68.00, disc: '-49%', sold: '890+ satılıb', rating: 4.8, choice: true, desc: '360° güclü bas səs, IPX6 suya davamlı parça və 15 saat işləmə.' },
+    { id: 12, title: 'Qatlanan Alüminium Noutbuk Altlığı', cat: 'Ev', img: '/images/p11.jpg', price: 21.00, old: 39.00, disc: '-46%', sold: '1.5k+ satılıb', rating: 4.9, choice: true, desc: '6 pilləli hündürlük tənzimlənməsi, sürüşməyən silikon dayaqlar.' },
+    { id: 13, title: 'Mini Masaüstü Hava Nəmləndiricisi LED', cat: 'Ev', img: '/images/p12.jpg', price: 15.90, old: 30.00, disc: '-47%', sold: '1.2k+ satılıb', rating: 4.6, choice: false, desc: 'Səssiz ultrasəs buxarlandırma, 350ml su çəni və USB qidalanma.' },
+    { id: 14, title: 'Nazik Təbii Dəri Kartqabı / Pulqabı', cat: 'Aksesuar', img: '/images/p15.jpg', price: 19.50, old: 38.00, disc: '-49%', sold: '950+ satılıb', rating: 4.8, choice: true, desc: 'RFID qoruyuculu 6 kart bölməsi və nazik cib dizaynı.' },
+    { id: 15, title: 'TWS Mini Qulaqlıq Studio Edition', cat: 'Elektronika', img: '/images/p1.jpg', price: 24.00, old: 48.00, disc: '-50%', sold: '630+ satılıb', rating: 4.7, choice: false, desc: 'Bluetooth 5.3 sürətli bağlantı, sensorlu idarəetmə və aydın mikrofon.' },
+    { id: 16, title: 'Smart Fitness Qolbaq və Nəbz Ölçən', cat: 'Saatlar', img: '/images/p5.jpg', price: 31.90, old: 60.00, disc: '-47%', sold: '740+ satılıb', rating: 4.7, choice: false, desc: 'Addım, yuxu və ürək ritmi izləmə, 10 gün batareya ömrü.' },
+    { id: 17, title: 'Biznes Üslublu Səyahət Bel Çantası', cat: 'Aksesuar', img: '/images/p7.jpg', price: 41.00, old: 79.00, disc: '-48%', sold: '320+ satılıb', rating: 4.9, choice: true, desc: 'Geniş iç həcm, gizli arxa cib və nəfəs alan kürək hissəsi.' },
+    { id: 18, title: 'Premium Paslanmayan Polad Klassik Saat', cat: 'Saatlar', img: '/images/p6.jpg', price: 58.00, old: 115.00, disc: '-50%', sold: '210+ satılıb', rating: 4.9, choice: true, desc: 'Tarix göstəricisi, ağır polad korpus və hədiyyə qutusu daxildir.' },
+    { id: 19, title: 'Ortopedik Yüngül İdman Krossovkası', cat: 'Geyim', img: '/images/p13.jpg', price: 47.50, old: 90.00, disc: '-47%', sold: '510+ satılıb', rating: 4.8, choice: false, desc: 'Uzun gəzinti və idman üçün ultra yüngül EVA altlıq.' },
+    { id: 20, title: 'Mat Qara Termos Stəkan Ofis və Yol Üçün', cat: 'Ev', img: '/images/p10.jpg', price: 14.20, old: 26.00, disc: '-45%', sold: '1.3k+ satılıb', rating: 4.7, choice: false, desc: 'Sızdırmaz qapaq kilidi, 304 qida dərəcəli paslanmayan polad.' }
+  ];
+
+  const cartItems = []; // [{ product, qty }]
+  let unreadWhileHidden = 0;
+  let activeCategory = 'all';
+  let currentProduct = null;
+
+  // === ELEMENTLƏR ===
+  const shopView = document.getElementById('shop-view');
+  const shopLogo = document.getElementById('shop-logo');
+  const shopSearchForm = document.getElementById('shop-search-form');
+  const shopSearchInput = document.getElementById('shop-search-input');
+  const shopSort = document.getElementById('shop-sort');
+  const shopGrid = document.getElementById('shop-grid');
+  const shopGridTitle = document.getElementById('shop-grid-title');
+  const shopCount = document.getElementById('shop-count');
+  const shopCartBtn = document.getElementById('shop-cart-btn');
+  const shopCartBadge = document.getElementById('shop-cart-badge');
+  const shopCats = document.getElementById('shop-cats');
+
+  const productModal = document.getElementById('product-modal');
+  const pmClose = document.getElementById('pm-close');
+  const pmImg = document.getElementById('pm-img');
+  const pmTag = document.getElementById('pm-tag');
+  const pmTitle = document.getElementById('pm-title');
+  const pmMeta = document.getElementById('pm-meta');
+  const pmPrice = document.getElementById('pm-price');
+  const pmOld = document.getElementById('pm-old');
+  const pmDisc = document.getElementById('pm-disc');
+  const pmDesc = document.getElementById('pm-desc');
+  const pmAdd = document.getElementById('pm-add');
+
+  const cartModal = document.getElementById('cart-modal');
+  const cartClose = document.getElementById('cart-close');
+  const cartItemsEl = document.getElementById('cart-items');
+  const cartTotalEl = document.getElementById('cart-total');
+  const cartClearBtn = document.getElementById('cart-clear');
+  const cartCheckoutBtn = document.getElementById('cart-checkout');
+
+  const authView = document.getElementById('auth-view');
+  const waShell = document.getElementById('wa-shell');
+
+  const authTitle = document.getElementById('auth-title');
+  const authSubtitle = document.getElementById('auth-subtitle');
+  const authForm = document.getElementById('auth-form');
+  const wrapDisplayName = document.getElementById('wrap-display-name');
+  const authDisplayName = document.getElementById('auth-display-name');
+  const authUsername = document.getElementById('auth-username');
+  const authPassword = document.getElementById('auth-password');
+  const authError = document.getElementById('auth-error');
+  const authSubmit = document.getElementById('auth-submit');
+  const btnPanicAuth = document.getElementById('btn-panic-auth');
+
+  const waSidebar = document.getElementById('wa-sidebar');
+  const waMain = document.getElementById('wa-main');
+  const waEmpty = document.getElementById('wa-empty');
+  const waThread = document.getElementById('wa-thread');
+  const whoamiLabel = document.getElementById('whoami-label');
+  const emptyHintText = document.getElementById('empty-hint-text');
+  const chatListEl = document.getElementById('chat-list');
+  const chatSearchInput = document.getElementById('chat-search');
+
+  const activeAvatar = document.getElementById('active-avatar');
+  const activeName = document.getElementById('active-name');
+  const activeStatus = document.getElementById('active-status');
+  const messagesEl = document.getElementById('messages');
+  const msgForm = document.getElementById('msg-form');
+  const msgInput = document.getElementById('msg-input');
+  const ttlSelect = document.getElementById('ttl-select');
+
+  const btnNewUser = document.getElementById('btn-new-user');
+  const btnBack = document.getElementById('btn-back');
+  const btnClearChat = document.getElementById('btn-clear-chat');
+  const btnDeleteUser = document.getElementById('btn-delete-user');
+  const btnSettings = document.getElementById('btn-settings');
+  const btnPanicList = document.getElementById('btn-panic-list');
+  const btnPanicChat = document.getElementById('btn-panic-chat');
+
+  const newUserModal = document.getElementById('new-user-modal');
+  const nuDisplay = document.getElementById('nu-display');
+  const nuUsername = document.getElementById('nu-username');
+  const nuPassword = document.getElementById('nu-password');
+  const nuError = document.getElementById('nu-error');
+  const btnCreateNu = document.getElementById('btn-create-nu');
+  const btnCancelNu = document.getElementById('btn-cancel-nu');
+
+  const settingsModal = document.getElementById('settings-modal');
+  const inputKeyword = document.getElementById('input-keyword');
+  const chkSound = document.getElementById('chk-sound');
+  const chkNotify = document.getElementById('chk-notify');
+  const btnSaveSettings = document.getElementById('btn-save-settings');
+  const btnCloseSettings = document.getElementById('btn-close-settings');
+  const btnLogout = document.getElementById('btn-logout');
+
+  // === MAĞAZA RENDER VƏ AXTARIŞ ===
+  function updateCartBadge() {
+    const realQty = cartItems.reduce((sum, item) => sum + item.qty, 0);
+    shopCartBadge.textContent = String(realQty + unreadWhileHidden);
+  }
+
+  function addToCart(product) {
+    const existing = cartItems.find((i) => i.product.id === product.id);
+    if (existing) existing.qty += 1;
+    else cartItems.push({ product, qty: 1 });
+    updateCartBadge();
+  }
+
+  function openProductModal(p) {
+    currentProduct = p;
+    pmImg.src = p.img;
+    pmImg.alt = p.title;
+    pmTag.classList.toggle('hidden', !p.choice);
+    pmTitle.textContent = p.title;
+    pmMeta.textContent = `⭐ ${p.rating} • ${p.sold} • ${p.cat}`;
+    pmPrice.textContent = `${p.price.toFixed(2)} ₼`;
+    pmOld.textContent = `${p.old.toFixed(2)} ₼`;
+    pmDisc.textContent = p.disc;
+    pmDesc.textContent = p.desc;
+    productModal.classList.remove('hidden');
+  }
+
+  function renderCartModal() {
+    cartItemsEl.innerHTML = '';
+    if (cartItems.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:24px;text-align:center;color:#757575;font-size:13.5px;';
+      empty.textContent = 'Səbətiniz boşdur.';
+      cartItemsEl.appendChild(empty);
+      cartTotalEl.textContent = '0.00 ₼';
+      return;
+    }
+
+    let total = 0;
+    for (const item of cartItems) {
+      total += item.product.price * item.qty;
+      const row = document.createElement('div');
+      row.className = 'cart-row';
+
+      const img = document.createElement('img');
+      img.src = item.product.img;
+      img.alt = item.product.title;
+
+      const info = document.createElement('div');
+      info.className = 'cart-row-info';
+      const t = document.createElement('div');
+      t.className = 'cart-row-title';
+      t.textContent = `${item.product.title} (x${item.qty})`;
+      const pr = document.createElement('div');
+      pr.className = 'cart-row-price';
+      pr.textContent = `${(item.product.price * item.qty).toFixed(2)} ₼`;
+      info.append(t, pr);
+
+      row.append(img, info);
+      cartItemsEl.appendChild(row);
+    }
+    cartTotalEl.textContent = `${total.toFixed(2)} ₼`;
+  }
+
+  function renderProducts(query = '') {
+    const q = query.trim().toLowerCase();
+    let list = PRODUCTS.filter((p) => {
+      const catOk = activeCategory === 'all' || p.cat === activeCategory;
+      const textOk =
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        p.cat.toLowerCase().includes(q) ||
+        p.desc.toLowerCase().includes(q);
+      return catOk && textOk;
+    });
+
+    const sortBy = shopSort.value;
+    if (sortBy === 'price_asc') list = [...list].sort((a, b) => a.price - b.price);
+    else if (sortBy === 'price_desc') list = [...list].sort((a, b) => b.price - a.price);
+    else if (sortBy === 'rating') list = [...list].sort((a, b) => b.rating - a.rating);
+
+    shopGridTitle.textContent = q ? `"${query.trim()}" üzrə nəticələr` : 'Sizin üçün seçilmişlər';
+    shopCount.textContent = `${list.length} məhsul`;
+    shopGrid.innerHTML = '';
+
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'grid-column:1/-1;padding:36px 16px;text-align:center;color:#757575;';
+      empty.textContent = 'Bu axtarış üzrə məhsul tapılmadı.';
+      shopGrid.appendChild(empty);
+      return;
+    }
+
+    for (const p of list) {
+      const card = document.createElement('article');
+      card.className = 'product-card';
+
+      const thumb = document.createElement('div');
+      thumb.className = 'product-thumb';
+      const img = document.createElement('img');
+      img.src = p.img;
+      img.alt = p.title;
+      img.loading = 'lazy';
+      thumb.appendChild(img);
+
+      const disc = document.createElement('span');
+      disc.className = 'product-disc';
+      disc.textContent = p.disc;
+      thumb.appendChild(disc);
+
+      if (p.choice) {
+        const ch = document.createElement('span');
+        ch.className = 'product-choice';
+        ch.textContent = 'Choice';
+        thumb.appendChild(ch);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'product-body';
+
+      const title = document.createElement('div');
+      title.className = 'product-title';
+      title.textContent = p.title;
+
+      const meta = document.createElement('div');
+      meta.className = 'product-meta';
+      meta.textContent = `⭐ ${p.rating} • ${p.sold}`;
+
+      const ship = document.createElement('div');
+      ship.className = 'product-ship';
+      ship.textContent = 'Pulsuz çatdırılma';
+
+      const priceRow = document.createElement('div');
+      priceRow.className = 'product-price-row';
+      const price = document.createElement('span');
+      price.className = 'product-price';
+      price.textContent = `${p.price.toFixed(2)} ₼`;
+      const old = document.createElement('span');
+      old.className = 'product-old';
+      old.textContent = `${p.old.toFixed(2)} ₼`;
+      priceRow.append(price, old);
+
+      const addBtn = document.createElement('button');
+      addBtn.className = 'add-cart-btn';
+      addBtn.type = 'button';
+      addBtn.textContent = 'Səbətə at';
+      addBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        addToCart(p);
+        addBtn.textContent = '✓ Səbətdədir';
+        setTimeout(() => {
+          addBtn.textContent = 'Səbətə at';
+        }, 1200);
+      });
+
+      body.append(title, meta, ship, priceRow, addBtn);
+      card.append(thumb, body);
+      card.addEventListener('click', () => openProductModal(p));
+      shopGrid.appendChild(card);
+    }
+  }
+
+  shopCats.addEventListener('click', (e) => {
+    const btn = e.target.closest('.cat-pill');
+    if (!btn) return;
+    document.querySelectorAll('.cat-pill').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeCategory = btn.dataset.cat;
+    renderProducts(shopSearchInput.value);
+  });
+
+  shopSort.addEventListener('change', () => renderProducts(shopSearchInput.value));
+
+  shopLogo.addEventListener('click', () => {
+    activeCategory = 'all';
+    shopSearchInput.value = '';
+    shopSort.value = 'popular';
+    document.querySelectorAll('.cat-pill').forEach((b, i) => b.classList.toggle('active', i === 0));
+    renderProducts('');
+  });
+
+  shopSearchForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = shopSearchInput.value.trim().toLowerCase();
+    if (q && q === secretKeyword) {
+      shopSearchInput.value = '';
+      renderProducts('');
+      unlockPortal();
+      return;
+    }
+    renderProducts(shopSearchInput.value);
+  });
+
+  pmClose.addEventListener('click', () => productModal.classList.add('hidden'));
+  pmAdd.addEventListener('click', () => {
+    if (!currentProduct) return;
+    addToCart(currentProduct);
+    pmAdd.textContent = '✓ Səbətə əlavə olundu';
+    setTimeout(() => {
+      pmAdd.textContent = 'Səbətə əlavə et';
+      productModal.classList.add('hidden');
+    }, 700);
+  });
+
+  shopCartBtn.addEventListener('click', () => {
+    renderCartModal();
+    cartModal.classList.remove('hidden');
+  });
+  cartClose.addEventListener('click', () => cartModal.classList.add('hidden'));
+  cartClearBtn.addEventListener('click', () => {
+    cartItems.length = 0;
+    updateCartBadge();
+    renderCartModal();
+  });
+  cartCheckoutBtn.addEventListener('click', () => {
+    if (cartItems.length === 0) return;
+    alert('Sifariş sorğunuz qəbul edildi! Tezliklə təsdiq mesajı alacaqsınız.');
+    cartItems.length = 0;
+    updateCartBadge();
+    cartModal.classList.add('hidden');
+  });
+
+  renderProducts('');
+
+  // === SƏS VƏ KAMUFLYAJ BİLDİRİŞ ===
+  function playSubtleTick() {
+    if (!soundEnabled) return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 660;
+      gain.gain.value = 0.03;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.06);
+    } catch {}
+  }
+
+  function showDisguisedNotification() {
+    if (!notifyEnabled || !('Notification' in window)) return;
+    if (Notification.permission === 'granted') {
+      new Notification('ExpressBazar', {
+        body: 'Səbətinizdəki məhsulda yeni endirim var',
+        silent: true,
+        tag: 'shop-promo'
+      });
+    }
+  }
+
+  // === ŞİFRƏLƏMƏ (AES-GCM-256) ===
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+
+  function bufToB64(buf) {
+    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+  }
+
+  function b64ToBuf(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  async function importRoomAesKey(keyB64) {
+    return crypto.subtle.importKey(
+      'raw',
+      b64ToBuf(keyB64),
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  async function encryptForRoom(aesKey, obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      aesKey,
+      enc.encode(JSON.stringify(obj))
+    );
+    return { iv: bufToB64(iv), ct: bufToB64(ct) };
+  }
+
+  async function decryptForRoom(aesKey, ivB64, ctB64) {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(b64ToBuf(ivB64)) },
+      aesKey,
+      b64ToBuf(ctB64)
+    );
+    return JSON.parse(dec.decode(plain));
+  }
+
+  // === ÇAT VƏZİYYƏTİ ===
+  let currentUser = null;
+  let isSetupMode = false;
+  let isUnlocked = false;
+  let isShellOpen = false;
+  let activeRoomId = null;
+  let ws = null;
+  let wsAuthed = false;
+
+  const runtimeRooms = new Map();
+
+  function formatTime(ts) {
+    return new Date(ts).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  async function api(url, opts = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const res = await fetch(url, { ...opts, headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Xəta baş verdi');
+    return data;
+  }
+
+  async function syncChats(chats) {
+    const validIds = new Set(chats.map((c) => c.roomId));
+    for (const rid of runtimeRooms.keys()) {
+      if (!validIds.has(rid)) runtimeRooms.delete(rid);
+    }
+    for (const chat of chats) {
+      if (!runtimeRooms.has(chat.roomId)) {
+        const aesKey = await importRoomAesKey(chat.roomKey);
+        runtimeRooms.set(chat.roomId, {
+          chat,
+          aesKey,
+          messages: [],
+          unread: 0,
+          peerCount: 0
+        });
+      } else {
+        runtimeRooms.get(chat.roomId).chat = chat;
+      }
+      if (ws && ws.readyState === WebSocket.OPEN && wsAuthed) {
+        ws.send(JSON.stringify({ type: 'join', room: chat.roomId }));
+      }
+    }
+  }
+
+  function connectWS() {
+    if (!authToken) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}`);
+    wsAuthed = false;
+
+    ws.addEventListener('open', () => {
+      ws.send(JSON.stringify({ type: 'auth', token: authToken }));
+    });
+
+    ws.addEventListener('message', async (ev) => {
+      let data;
+      try {
+        data = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+
+      if (data.type === 'auth_ok') {
+        wsAuthed = true;
+        for (const roomId of runtimeRooms.keys()) {
+          ws.send(JSON.stringify({ type: 'join', room: roomId }));
+        }
+        return;
+      }
+
+      if (data.type === 'auth_err') {
+        authToken = '';
+        localStorage.removeItem(STORAGE_TOKEN);
+        currentUser = null;
+        return;
+      }
+
+      if (data.type === 'peers' && data.room && runtimeRooms.has(data.room)) {
+        runtimeRooms.get(data.room).peerCount = data.count;
+        if (data.room === activeRoomId) updateActiveHeaderStatus();
+        return;
+      }
+
+      if (data.type === 'msg' && data.room && data.iv && data.ct && runtimeRooms.has(data.room)) {
+        const r = runtimeRooms.get(data.room);
+        try {
+          const payload = await decryptForRoom(r.aesKey, data.iv, data.ct);
+          const msgItem = {
+            id: crypto.randomUUID(),
+            text: payload.text,
+            isMe: false,
+            ts: payload.ts || Date.now()
+          };
+          r.messages.push(msgItem);
+          scheduleAutoDelete(r, msgItem.id);
+
+          if (isShellOpen && activeRoomId === data.room) {
+            renderActiveMessages();
+          } else {
+            r.unread += 1;
+            renderChatList();
+            if (!isShellOpen) {
+              unreadWhileHidden += 1;
+              updateCartBadge();
+              playSubtleTick();
+              showDisguisedNotification();
+            } else {
+              playSubtleTick();
+            }
+          }
+        } catch {}
+      }
+    });
+
+    ws.addEventListener('close', () => {
+      wsAuthed = false;
+      for (const r of runtimeRooms.values()) r.peerCount = 0;
+      updateActiveHeaderStatus();
+      if (authToken) setTimeout(connectWS, 2500);
+    });
+  }
+
+  function scheduleAutoDelete(roomObj, msgId) {
+    const ttlSec = parseInt(ttlSelect.value, 10);
+    if (ttlSec > 0) {
+      setTimeout(() => {
+        roomObj.messages = roomObj.messages.filter((m) => m.id !== msgId);
+        if (activeRoomId === roomObj.chat.roomId && isShellOpen) {
+          renderActiveMessages();
+        }
+        renderChatList();
+      }, ttlSec * 1000);
+    }
+  }
+
+  function renderChatList() {
+    const q = chatSearchInput.value.trim().toLowerCase();
+    chatListEl.innerHTML = '';
+
+    const entries = Array.from(runtimeRooms.values()).filter((r) =>
+      r.chat.name.toLowerCase().includes(q)
+    );
+
+    if (entries.length === 0) {
+      const note = document.createElement('div');
+      note.style.cssText = 'padding:24px 16px;text-align:center;color:#8696a0;font-size:13px;';
+      note.textContent = currentUser?.role === 'admin'
+        ? 'Hələ istifadəçi yaratmamısınız. Yuxarıdakı ＋ düyməsinə basıb Login/Parol yaradın.'
+        : 'Söhbət tapılmadı.';
+      chatListEl.appendChild(note);
+      return;
+    }
+
+    for (const r of entries) {
+      const item = document.createElement('div');
+      item.className = `wa-chat-item ${r.chat.roomId === activeRoomId ? 'active' : ''}`;
+
+      const avatar = document.createElement('div');
+      avatar.className = 'wa-avatar';
+      avatar.textContent = r.chat.name.slice(0, 1);
+
+      const meta = document.createElement('div');
+      meta.className = 'wa-chat-meta';
+      const lastMsg = r.messages[r.messages.length - 1];
+
+      const top = document.createElement('div');
+      top.className = 'wa-chat-top';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'wa-chat-name';
+      nameEl.textContent = currentUser?.role === 'admin'
+        ? `${r.chat.name} (@${r.chat.username})`
+        : r.chat.name;
+      const timeEl = document.createElement('div');
+      timeEl.className = 'wa-chat-time';
+      timeEl.textContent = lastMsg ? formatTime(lastMsg.ts) : '';
+      top.append(nameEl, timeEl);
+
+      const bottom = document.createElement('div');
+      bottom.className = 'wa-chat-bottom';
+      const prevEl = document.createElement('div');
+      prevEl.className = 'wa-chat-preview';
+      prevEl.textContent = lastMsg
+        ? (lastMsg.isMe ? `Siz: ${lastMsg.text}` : lastMsg.text)
+        : 'Şifrəli söhbət hazırdır';
+      bottom.appendChild(prevEl);
+
+      if (r.unread > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'wa-badge';
+        badge.textContent = String(r.unread);
+        bottom.appendChild(badge);
+      }
+
+      meta.append(top, bottom);
+      item.append(avatar, meta);
+      item.addEventListener('click', () => openThread(r.chat.roomId));
+      chatListEl.appendChild(item);
+    }
+  }
+
+  function updateActiveHeaderStatus() {
+    if (!activeRoomId || !runtimeRooms.has(activeRoomId)) return;
+    const r = runtimeRooms.get(activeRoomId);
+    if (r.peerCount > 1) {
+      activeStatus.textContent = 'onlayn';
+      activeStatus.className = 'wa-thread-status online';
+    } else {
+      activeStatus.textContent = 'qarşı tərəf gözlənilir';
+      activeStatus.className = 'wa-thread-status';
+    }
+  }
+
+  function renderActiveMessages() {
+    if (!activeRoomId || !runtimeRooms.has(activeRoomId)) return;
+    const r = runtimeRooms.get(activeRoomId);
+    messagesEl.innerHTML = '';
+
+    for (const m of r.messages) {
+      const div = document.createElement('div');
+      div.className = `msg ${m.isMe ? 'me' : 'them'}`;
+
+      const body = document.createElement('div');
+      body.textContent = m.text;
+
+      const meta = document.createElement('div');
+      meta.className = 'msg-meta';
+      meta.textContent = formatTime(m.ts);
+
+      div.append(body, meta);
+      messagesEl.appendChild(div);
+    }
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function openThread(roomId) {
+    const r = runtimeRooms.get(roomId);
+    if (!r) return;
+    activeRoomId = roomId;
+    r.unread = 0;
+
+    activeAvatar.textContent = r.chat.name.slice(0, 1);
+    activeName.textContent = r.chat.name;
+    updateActiveHeaderStatus();
+
+    btnDeleteUser.classList.toggle('hidden', currentUser?.role !== 'admin');
+
+    waEmpty.classList.add('hidden');
+    waThread.classList.remove('hidden');
+    waSidebar.classList.add('mobile-hidden');
+    waMain.classList.remove('mobile-hidden');
+
+    renderChatList();
+    renderActiveMessages();
+    msgInput.focus();
+  }
+
+  function backToList() {
+    activeRoomId = null;
+    waThread.classList.add('hidden');
+    waEmpty.classList.remove('hidden');
+    waSidebar.classList.remove('mobile-hidden');
+    waMain.classList.add('mobile-hidden');
+    renderChatList();
+  }
+
+  function enterWhatsAppShell() {
+    isShellOpen = true;
+    unreadWhileHidden = 0;
+    updateCartBadge();
+    shopView.classList.add('hidden');
+    productModal.classList.add('hidden');
+    cartModal.classList.add('hidden');
+    authView.classList.add('hidden');
+    waShell.classList.remove('hidden');
+
+    const isAdmin = currentUser?.role === 'admin';
+    btnNewUser.classList.toggle('hidden', !isAdmin);
+    whoamiLabel.textContent = isAdmin
+      ? `Admin: ${currentUser.displayName}`
+      : `${currentUser.displayName}`;
+    emptyHintText.textContent = isAdmin
+      ? 'Siyahıdan şəxs seçin və ya ＋ ilə yeni Login/Parol yaradın.'
+      : 'Yazışmaq üçün siyahıdan söhbəti seçin.';
+
+    renderChatList();
+    connectWS();
+
+    if (!isAdmin && runtimeRooms.size === 1) {
+      const onlyRoomId = runtimeRooms.keys().next().value;
+      openThread(onlyRoomId);
+    } else if (!activeRoomId) {
+      waSidebar.classList.remove('mobile-hidden');
+      waMain.classList.add('mobile-hidden');
+      waThread.classList.add('hidden');
+      waEmpty.classList.remove('hidden');
+    }
+  }
+
+  async function showAuthScreen() {
+    isShellOpen = false;
+    shopView.classList.add('hidden');
+    productModal.classList.add('hidden');
+    cartModal.classList.add('hidden');
+    waShell.classList.add('hidden');
+    authView.classList.remove('hidden');
+    authError.classList.add('hidden');
+    authUsername.value = '';
+    authPassword.value = '';
+
+    try {
+      const st = await api('/api/auth/status');
+      isSetupMode = !st.hasAdmin;
+    } catch {
+      isSetupMode = false;
+    }
+
+    if (isSetupMode) {
+      authTitle.textContent = 'İlk Quraşdırma (Admin)';
+      authSubtitle.textContent = 'Öz Admin login və parolunuzu yaradın. Sonradan digər şəxslərə login/parol verə biləcəksiniz.';
+      wrapDisplayName.classList.remove('hidden');
+      authSubmit.textContent = 'Admin Hesabı Yarat';
+    } else {
+      authTitle.textContent = 'Gizli Giriş';
+      authSubtitle.textContent = 'Sizə verilən login və parol ilə daxil olun.';
+      wrapDisplayName.classList.add('hidden');
+      authSubmit.textContent = 'Daxil ol';
+    }
+  }
+
+  async function unlockPortal() {
+    isUnlocked = true;
+    if (authToken) {
+      try {
+        const me = await api('/api/auth/me');
+        currentUser = me.user;
+        await syncChats(me.chats);
+        enterWhatsAppShell();
+        return;
+      } catch {
+        authToken = '';
+        localStorage.removeItem(STORAGE_TOKEN);
+        currentUser = null;
+      }
+    }
+    await showAuthScreen();
+  }
+
+  function panicHide() {
+    isUnlocked = false;
+    isShellOpen = false;
+    if (ttlSelect.value === '0') {
+      for (const r of runtimeRooms.values()) {
+        r.messages = [];
+        r.unread = 0;
+      }
+      messagesEl.innerHTML = '';
+    }
+    activeRoomId = null;
+    settingsModal.classList.add('hidden');
+    newUserModal.classList.add('hidden');
+    authView.classList.add('hidden');
+    waShell.classList.add('hidden');
+    shopView.classList.remove('hidden');
+    shopSearchInput.value = '';
+    renderProducts('');
+  }
+
+  // === HADİSƏLƏR ===
+  authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    authError.classList.add('hidden');
+    const username = authUsername.value.trim();
+    const password = authPassword.value;
+    const displayName = authDisplayName.value.trim() || 'Admin';
+
+    try {
+      const endpoint = isSetupMode ? '/api/auth/setup-admin' : '/api/auth/login';
+      const payload = isSetupMode ? { username, password, displayName } : { username, password };
+      const data = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+
+      authToken = data.token;
+      localStorage.setItem(STORAGE_TOKEN, authToken);
+      currentUser = data.user;
+      await syncChats(data.chats);
+      enterWhatsAppShell();
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.classList.remove('hidden');
+    }
+  });
+
+  chatSearchInput.addEventListener('input', renderChatList);
+  btnBack.addEventListener('click', backToList);
+  btnPanicAuth.addEventListener('click', panicHide);
+  btnPanicList.addEventListener('click', panicHide);
+  btnPanicChat.addEventListener('click', panicHide);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isUnlocked) {
+      panicHide();
+    }
+  });
+
+  msgForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = msgInput.value.trim();
+    if (!text || !activeRoomId || !ws || ws.readyState !== WebSocket.OPEN || !wsAuthed) return;
+
+    const r = runtimeRooms.get(activeRoomId);
+    if (!r) return;
+
+    const ts = Date.now();
+    const encrypted = await encryptForRoom(r.aesKey, { text, ts });
+    ws.send(JSON.stringify({ type: 'msg', room: activeRoomId, ...encrypted }));
+
+    const msgItem = { id: crypto.randomUUID(), text, isMe: true, ts };
+    r.messages.push(msgItem);
+    scheduleAutoDelete(r, msgItem.id);
+
+    msgInput.value = '';
+    renderActiveMessages();
+    renderChatList();
+  });
+
+  btnClearChat.addEventListener('click', () => {
+    if (!activeRoomId || !runtimeRooms.has(activeRoomId)) return;
+    runtimeRooms.get(activeRoomId).messages = [];
+    renderActiveMessages();
+    renderChatList();
+  });
+
+  btnDeleteUser.addEventListener('click', async () => {
+    if (currentUser?.role !== 'admin' || !activeRoomId || !runtimeRooms.has(activeRoomId)) return;
+    const r = runtimeRooms.get(activeRoomId);
+    try {
+      await api(`/api/admin/users/${r.chat.id}`, { method: 'DELETE' });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'leave', room: activeRoomId }));
+      }
+      runtimeRooms.delete(activeRoomId);
+      backToList();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  btnNewUser.addEventListener('click', () => {
+    nuDisplay.value = '';
+    nuUsername.value = '';
+    nuPassword.value = '';
+    nuError.classList.add('hidden');
+    newUserModal.classList.remove('hidden');
+  });
+
+  btnCancelNu.addEventListener('click', () => {
+    newUserModal.classList.add('hidden');
+  });
+
+  btnCreateNu.addEventListener('click', async () => {
+    nuError.classList.add('hidden');
+    try {
+      const data = await api('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          displayName: nuDisplay.value.trim(),
+          username: nuUsername.value.trim(),
+          password: nuPassword.value
+        })
+      });
+      const existing = Array.from(runtimeRooms.values()).map((r) => r.chat);
+      await syncChats([...existing, data.chat]);
+      newUserModal.classList.add('hidden');
+      openThread(data.chat.roomId);
+    } catch (err) {
+      nuError.textContent = err.message;
+      nuError.classList.remove('hidden');
+    }
+  });
+
+  btnSettings.addEventListener('click', () => {
+    inputKeyword.value = secretKeyword;
+    chkSound.checked = soundEnabled;
+    chkNotify.checked = notifyEnabled;
+    settingsModal.classList.remove('hidden');
+  });
+
+  btnCloseSettings.addEventListener('click', () => {
+    settingsModal.classList.add('hidden');
+  });
+
+  btnSaveSettings.addEventListener('click', async () => {
+    const newKw = inputKeyword.value.trim().toLowerCase();
+    if (newKw.length >= 2) {
+      secretKeyword = newKw;
+      localStorage.setItem(STORAGE_KEYWORD, newKw);
+    }
+    soundEnabled = chkSound.checked;
+    localStorage.setItem(STORAGE_SOUND, soundEnabled ? '1' : '0');
+
+    notifyEnabled = chkNotify.checked;
+    if (notifyEnabled && 'Notification' in window && Notification.permission === 'default') {
+      await Notification.requestPermission();
+    }
+    localStorage.setItem(STORAGE_NOTIFY, notifyEnabled ? '1' : '0');
+    settingsModal.classList.add('hidden');
+  });
+
+  btnLogout.addEventListener('click', async () => {
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch {}
+    authToken = '';
+    localStorage.removeItem(STORAGE_TOKEN);
+    currentUser = null;
+    runtimeRooms.clear();
+    activeRoomId = null;
+    if (ws) ws.close();
+    settingsModal.classList.add('hidden');
+    showAuthScreen();
+  });
+
+  // PWA Service Worker qeydiyyatı (Android quraşdırma və PWABuilder APK üçün)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
+  // Arxa planda sessiya aktivdirsə qoşul (mağazada səbət badge-i yenilənsin)
+  (async () => {
+    if (!authToken) return;
+    try {
+      const me = await api('/api/auth/me');
+      currentUser = me.user;
+      await syncChats(me.chats);
+      connectWS();
+    } catch {
+      authToken = '';
+      localStorage.removeItem(STORAGE_TOKEN);
+    }
+  })();
+})();
