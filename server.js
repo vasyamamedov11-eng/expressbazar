@@ -219,8 +219,6 @@ function seedFromEnv() {
   if (changed) saveStore(store);
 }
 
-seedFromEnv();
-
 // === WEB PUSH (VAPID — sabit deterministik açar) ===
 function loadVapidKeys() {
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
@@ -872,8 +870,8 @@ wss.on('connection', (ws) => {
     if (remotePush && typeof remotePush === 'object') {
       fs.writeFileSync(PUSH_FILE, JSON.stringify(remotePush, null, 2), 'utf8');
     }
-    seedFromEnv();
   }
+  seedFromEnv();
 
   server.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
