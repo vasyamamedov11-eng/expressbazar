@@ -594,6 +594,45 @@
     } catch {}
   }
 
+  async function fetchRemoteHistory(roomId) {
+    if (!authToken || ttlSelect.value === '0') return;
+    const r = runtimeRooms.get(roomId);
+    if (!r) return;
+    try {
+      const res = await api(`/api/rooms/${encodeURIComponent(roomId)}/messages`);
+      if (!Array.isArray(res.messages) || res.messages.length === 0) return;
+
+      const existingIds = new Set(r.messages.map((m) => m.id));
+      let added = false;
+      for (const item of res.messages) {
+        if (!item || !item.iv || !item.ct) continue;
+        const msgId = item.id || `${item.iv}:${item.ct.slice(0, 12)}`;
+        if (existingIds.has(msgId)) continue;
+        try {
+          const payload = await decryptForRoom(r.aesKey, item.iv, item.ct);
+          r.messages.push({
+            id: msgId,
+            kind: payload.kind || 'text',
+            text: payload.text || '',
+            dataUrl: payload.dataUrl || '',
+            isMe: payload.senderRole ? payload.senderRole === currentUser?.role : false,
+            ts: payload.ts || Date.now()
+          });
+          existingIds.add(msgId);
+          added = true;
+        } catch {}
+      }
+      if (added) {
+        r.messages.sort((a, b) => a.ts - b.ts);
+        saveRoomMessages(r);
+        if (isShellOpen) {
+          renderChatList();
+          if (activeRoomId === roomId) renderActiveMessages();
+        }
+      }
+    } catch {}
+  }
+
   async function syncChats(chats) {
     const validIds = new Set(chats.map((c) => c.roomId));
     for (const rid of runtimeRooms.keys()) {
@@ -615,6 +654,7 @@
       if (ws && ws.readyState === WebSocket.OPEN && wsAuthed) {
         ws.send(JSON.stringify({ type: 'join', room: chat.roomId }));
       }
+      fetchRemoteHistory(chat.roomId);
     }
   }
 
@@ -662,15 +702,30 @@
         return;
       }
 
+      if (data.type === 'cleared' && data.room && runtimeRooms.has(data.room)) {
+        const r = runtimeRooms.get(data.room);
+        r.messages = [];
+        saveRoomMessages(r);
+        if (isShellOpen) {
+          renderChatList();
+          if (activeRoomId === data.room) renderActiveMessages();
+        }
+        return;
+      }
+
       if (data.type === 'msg' && data.room && data.iv && data.ct && runtimeRooms.has(data.room)) {
         const r = runtimeRooms.get(data.room);
         try {
           const payload = await decryptForRoom(r.aesKey, data.iv, data.ct);
+          const msgId = data.id || crypto.randomUUID();
+          if (r.messages.some((m) => m.id === msgId)) return;
+          const isMe = payload.senderRole ? payload.senderRole === currentUser?.role : false;
           const msgItem = {
-            id: crypto.randomUUID(),
+            id: msgId,
             kind: payload.kind || 'text',
             text: payload.text || '',
             dataUrl: payload.dataUrl || '',
+            isMe,
             ts: payload.ts || Date.now()
           };
           r.messages.push(msgItem);
@@ -679,16 +734,19 @@
 
           if (isShellOpen && activeRoomId === data.room) {
             renderActiveMessages();
-          } else {
-            r.unread += 1;
             renderChatList();
-            if (!isShellOpen) {
-              unreadWhileHidden += 1;
-              updateCartBadge();
-              playSubtleTick();
-              showDisguisedNotification();
-            } else {
-              playSubtleTick();
+          } else {
+            if (!isMe) r.unread += 1;
+            renderChatList();
+            if (!isMe) {
+              if (!isShellOpen) {
+                unreadWhileHidden += 1;
+                updateCartBadge();
+                playSubtleTick();
+                showDisguisedNotification();
+              } else {
+                playSubtleTick();
+              }
             }
           }
         } catch {}
@@ -873,6 +931,7 @@
 
     renderChatList();
     renderActiveMessages();
+    fetchRemoteHistory(roomId);
     msgInput.focus();
   }
 
@@ -1052,11 +1111,13 @@
     if (!r) return false;
 
     const ts = Date.now();
-    const encrypted = await encryptForRoom(r.aesKey, { ...payloadObj, ts });
-    ws.send(JSON.stringify({ type: 'msg', room: activeRoomId, ...encrypted }));
+    const msgId = crypto.randomUUID();
+    const senderRole = currentUser?.role || 'user';
+    const encrypted = await encryptForRoom(r.aesKey, { ...payloadObj, senderRole, ts });
+    ws.send(JSON.stringify({ type: 'msg', id: msgId, room: activeRoomId, ...encrypted }));
 
     const msgItem = {
-      id: crypto.randomUUID(),
+      id: msgId,
       kind: payloadObj.kind || 'text',
       text: payloadObj.text || '',
       dataUrl: payloadObj.dataUrl || '',
@@ -1230,6 +1291,7 @@
     saveRoomMessages(r);
     renderActiveMessages();
     renderChatList();
+    api(`/api/rooms/${encodeURIComponent(activeRoomId)}/messages`, { method: 'DELETE' }).catch(() => {});
   });
 
   async function deleteUserRoom(roomId) {

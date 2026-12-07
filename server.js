@@ -11,6 +11,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
 const PUSH_FILE = path.join(DATA_DIR, 'push.json');
+const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -60,6 +61,92 @@ function upstashSet(key, obj) {
 function saveStore(store) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(store, null, 2), 'utf8');
   upstashSet('expressbazar:store', store);
+}
+
+const MAX_ROOM_HISTORY = 40;
+
+function loadLocalHistory() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalHistory(map) {
+  fs.writeFileSync(HISTORY_FILE, JSON.stringify(map), 'utf8');
+}
+
+async function appendRoomHistory(roomId, msgObj) {
+  if (HAS_UPSTASH) {
+    const key = `expressbazar:msgs:${roomId}`;
+    fetch(`${UPSTASH_URL}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify([
+        ['RPUSH', key, JSON.stringify(msgObj)],
+        ['LTRIM', key, -MAX_ROOM_HISTORY, -1]
+      ])
+    }).catch(() => {});
+    return;
+  }
+  const all = loadLocalHistory();
+  if (!Array.isArray(all[roomId])) all[roomId] = [];
+  all[roomId].push(msgObj);
+  if (all[roomId].length > MAX_ROOM_HISTORY) {
+    all[roomId] = all[roomId].slice(-MAX_ROOM_HISTORY);
+  }
+  saveLocalHistory(all);
+}
+
+async function loadRoomHistory(roomId) {
+  if (HAS_UPSTASH) {
+    try {
+      const key = `expressbazar:msgs:${roomId}`;
+      const res = await fetch(`${UPSTASH_URL}/lrange/${encodeURIComponent(key)}/0/-1`, {
+        headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
+      });
+      const data = await res.json();
+      if (!Array.isArray(data?.result)) return [];
+      return data.result
+        .map((raw) => {
+          try {
+            return JSON.parse(raw);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+  const all = loadLocalHistory();
+  return Array.isArray(all[roomId]) ? all[roomId] : [];
+}
+
+async function clearRoomHistory(roomId) {
+  if (HAS_UPSTASH) {
+    const key = `expressbazar:msgs:${roomId}`;
+    fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['DEL', key])
+    }).catch(() => {});
+    return;
+  }
+  const all = loadLocalHistory();
+  if (all[roomId]) {
+    delete all[roomId];
+    saveLocalHistory(all);
+  }
 }
 
 const DEFAULT_ADMIN = {
@@ -568,6 +655,7 @@ app.delete('/api/admin/users/:id', requireAuth, (req, res) => {
   saveStore(store);
 
   pendingQueue.delete(target.roomId);
+  clearRoomHistory(target.roomId);
   const allPush = loadPushSubs();
   if (allPush[target.id]) {
     delete allPush[target.id];
@@ -585,6 +673,36 @@ app.delete('/api/admin/users/:id', requireAuth, (req, res) => {
     }
   }
   res.json({ ok: true, roomId: target.roomId });
+});
+
+app.get('/api/rooms/:roomId/messages', requireAuth, async (req, res) => {
+  const store = loadStore();
+  const allowed = getAllowedChatsForSession(req.session, store);
+  const roomId = req.params.roomId;
+  if (!allowed.some((c) => c.roomId === roomId)) {
+    return res.status(403).json({ error: 'İcazə yoxdur' });
+  }
+  const messages = await loadRoomHistory(roomId);
+  res.json({ messages });
+});
+
+app.delete('/api/rooms/:roomId/messages', requireAuth, async (req, res) => {
+  const store = loadStore();
+  const allowed = getAllowedChatsForSession(req.session, store);
+  const roomId = req.params.roomId;
+  if (!allowed.some((c) => c.roomId === roomId)) {
+    return res.status(403).json({ error: 'İcazə yoxdur' });
+  }
+  pendingQueue.delete(roomId);
+  await clearRoomHistory(roomId);
+  const members = rooms.get(roomId);
+  if (members) {
+    const evt = JSON.stringify({ type: 'cleared', room: roomId });
+    for (const client of members) {
+      if (client.readyState === 1) client.send(evt);
+    }
+  }
+  res.json({ ok: true });
 });
 
 const server = http.createServer(app);
@@ -691,6 +809,10 @@ wss.on('connection', (ws) => {
 
     if (data.type === 'msg' && typeof data.room === 'string' && joinedRooms.has(data.room) && data.iv && data.ct) {
       const roomId = data.room;
+      const msgId = typeof data.id === 'string' && data.id ? data.id : crypto.randomUUID();
+      const outgoing = { ...data, id: msgId };
+      appendRoomHistory(roomId, { id: msgId, iv: data.iv, ct: data.ct });
+
       const members = rooms.get(roomId);
       let deliveredToPeer = false;
       let hasForegroundPeer = false;
@@ -698,7 +820,7 @@ wss.on('connection', (ws) => {
       if (members) {
         for (const client of members) {
           if (client !== ws && client.readyState === 1) {
-            client.send(JSON.stringify(data));
+            client.send(JSON.stringify(outgoing));
             deliveredToPeer = true;
             if (client.isForeground !== false) {
               hasForegroundPeer = true;
@@ -711,7 +833,7 @@ wss.on('connection', (ws) => {
         cleanupQueue(roomId);
         if (!pendingQueue.has(roomId)) pendingQueue.set(roomId, []);
         const list = pendingQueue.get(roomId);
-        list.push({ ts: Date.now(), senderId: authedSession.userId, payload: data });
+        list.push({ ts: Date.now(), senderId: authedSession.userId, payload: outgoing });
         if (list.length > MAX_QUEUE) list.shift();
       }
 
