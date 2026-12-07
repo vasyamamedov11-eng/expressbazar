@@ -358,7 +358,8 @@ function getSessionFromToken(token) {
     };
   }
   let u = store.users.find((x) => x.id === data.userId && x.username === data.username);
-  if (!u && data.roomId && data.roomKey && !store.deletedUsernames.includes(data.username)) {
+  const sameUsernameExists = store.users.some((x) => x.username === data.username);
+  if (!u && !sameUsernameExists && data.roomId && data.roomKey && !store.deletedUsernames.includes(data.username)) {
     u = {
       id: data.userId,
       username: data.username,
@@ -647,7 +648,8 @@ app.delete('/api/admin/users/:id', requireAuth, (req, res) => {
     return res.status(404).json({ error: 'İstifadəçi tapılmadı' });
   }
   store.users = store.users.filter((u) => u.id !== req.params.id);
-  if (!store.deletedUsernames.includes(target.username)) {
+  const stillExistsWithUsername = store.users.some((u) => u.username === target.username);
+  if (!stillExistsWithUsername && !store.deletedUsernames.includes(target.username)) {
     store.deletedUsernames.push(target.username);
   }
   saveStore(store);

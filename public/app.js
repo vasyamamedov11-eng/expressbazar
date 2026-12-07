@@ -1645,19 +1645,27 @@
     try {
       await api(`/api/admin/users/${r.chat.id}`, { method: 'DELETE' });
       const uname = r.chat.username;
-      const deleted = loadAdminDeleted();
-      if (!deleted.includes(uname)) {
-        deleted.push(uname);
-        localStorage.setItem(STORAGE_ADMIN_DELETED, JSON.stringify(deleted));
-      }
-      const nextBackup = loadAdminBackup().filter((c) => c.username !== uname);
-      localStorage.setItem(STORAGE_ADMIN_BACKUP, JSON.stringify(nextBackup));
 
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'leave', room: roomId }));
       }
       localStorage.removeItem(getMsgStorageKey(roomId));
       runtimeRooms.delete(roomId);
+
+      const remainingChats = Array.from(runtimeRooms.values()).map((x) => x.chat);
+      const stillHasSameUser = remainingChats.some((c) => c.username === uname);
+      if (!stillHasSameUser) {
+        const deleted = loadAdminDeleted();
+        if (!deleted.includes(uname)) {
+          deleted.push(uname);
+          localStorage.setItem(STORAGE_ADMIN_DELETED, JSON.stringify(deleted));
+        }
+        const nextBackup = loadAdminBackup().filter((c) => c.username !== uname);
+        localStorage.setItem(STORAGE_ADMIN_BACKUP, JSON.stringify(nextBackup));
+      } else {
+        localStorage.setItem(STORAGE_ADMIN_BACKUP, JSON.stringify([]));
+        saveAdminBackup(remainingChats);
+      }
       if (activeRoomId === roomId) {
         backToList();
       } else {
