@@ -123,6 +123,16 @@
   const btnSettings = document.getElementById('btn-settings');
   const btnPanicList = document.getElementById('btn-panic-list');
   const btnPanicChat = document.getElementById('btn-panic-chat');
+  const btnCall = document.getElementById('btn-call');
+  const callBar = document.getElementById('call-bar');
+  const callBarText = document.getElementById('call-bar-text');
+  const btnMuteCall = document.getElementById('btn-mute-call');
+  const btnEndCall = document.getElementById('btn-end-call');
+  const incomingCallModal = document.getElementById('incoming-call-modal');
+  const incCallName = document.getElementById('inc-call-name');
+  const btnRejectCall = document.getElementById('btn-reject-call');
+  const btnAcceptCall = document.getElementById('btn-accept-call');
+  const remoteAudio = document.getElementById('remote-audio');
 
   const newUserModal = document.getElementById('new-user-modal');
   const nuDisplay = document.getElementById('nu-display');
@@ -713,6 +723,73 @@
         return;
       }
 
+      if (data.type === 'call_offer' && data.room && data.sdp && runtimeRooms.has(data.room)) {
+        if (callPc || callRoomId) {
+          sendCallSignal({ type: 'call_reject', room: data.room });
+          return;
+        }
+        pendingCallOffer = {
+          room: data.room,
+          sdp: data.sdp,
+          callerName: data.callerName || ''
+        };
+        pendingIceCandidates = [];
+        if (!isShellOpen) {
+          unreadWhileHidden += 1;
+          updateCartBadge();
+          playSubtleTick();
+          showDisguisedNotification();
+        } else {
+          showIncomingCallPrompt(pendingCallOffer);
+        }
+        return;
+      }
+
+      if (data.type === 'call_answer' && data.room && data.sdp) {
+        if (callPc && callRoomId === data.room) {
+          try {
+            await callPc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+            for (const cand of pendingIceCandidates) {
+              if (cand.room === data.room) {
+                await callPc.addIceCandidate(new RTCIceCandidate(cand.candidate)).catch(() => {});
+              }
+            }
+            pendingIceCandidates = [];
+            const name = runtimeRooms.get(data.room)?.chat.name || 'Şəxs';
+            if (callPc.connectionState === 'connected') {
+              startCallTimer();
+            } else {
+              callBarText.textContent = `📞 ${name} • Bağlanır...`;
+            }
+          } catch {
+            endCall(true);
+          }
+        }
+        return;
+      }
+
+      if (data.type === 'call_ice' && data.room && data.candidate) {
+        if (callPc && callRoomId === data.room && callPc.remoteDescription) {
+          await callPc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
+        } else if ((pendingCallOffer && pendingCallOffer.room === data.room) || (callPc && callRoomId === data.room)) {
+          pendingIceCandidates.push({ room: data.room, candidate: data.candidate });
+        }
+        return;
+      }
+
+      if ((data.type === 'call_reject' || data.type === 'call_end') && data.room) {
+        if (pendingCallOffer && pendingCallOffer.room === data.room) {
+          stopRingTone();
+          pendingCallOffer = null;
+          pendingIceCandidates = [];
+          incomingCallModal.classList.add('hidden');
+        }
+        if (callRoomId === data.room) {
+          endCall(false);
+        }
+        return;
+      }
+
       if (data.type === 'msg' && data.room && data.iv && data.ct && runtimeRooms.has(data.room)) {
         const r = runtimeRooms.get(data.room);
         try {
@@ -988,6 +1065,10 @@
       waThread.classList.add('hidden');
       waEmpty.classList.remove('hidden');
     }
+
+    if (pendingCallOffer && runtimeRooms.has(pendingCallOffer.room)) {
+      showIncomingCallPrompt(pendingCallOffer);
+    }
   }
 
   async function showAuthScreen() {
@@ -1041,6 +1122,7 @@
   }
 
   function panicHide() {
+    endCall(true);
     stopVoiceRecording(true);
     isUnlocked = false;
     isShellOpen = false;
@@ -1284,6 +1366,269 @@
     }
   });
 
+  // === SƏSLİ ZƏNG (WEBRTC) ===
+  const ICE_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+  };
+  let callPc = null;
+  let callLocalStream = null;
+  let callRoomId = null;
+  let callMuted = false;
+  let callTimerInterval = null;
+  let callSeconds = 0;
+  let pendingCallOffer = null;
+  let pendingIceCandidates = [];
+  let ringInterval = null;
+
+  function startRingTone() {
+    if (!soundEnabled || ringInterval) return;
+    const beep = () => {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 520;
+        gain.gain.value = 0.04;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.18);
+      } catch {}
+    };
+    beep();
+    ringInterval = setInterval(beep, 1800);
+  }
+
+  function stopRingTone() {
+    if (ringInterval) {
+      clearInterval(ringInterval);
+      ringInterval = null;
+    }
+  }
+
+  function sendCallSignal(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN && wsAuthed) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function startCallTimer() {
+    if (callTimerInterval) return;
+    callSeconds = 0;
+    const renderTime = () => {
+      const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+      const s = String(callSeconds % 60).padStart(2, '0');
+      const name = (callRoomId && runtimeRooms.get(callRoomId)?.chat.name) || 'Söhbət';
+      callBarText.textContent = `📞 ${name} • ${m}:${s}`;
+    };
+    renderTime();
+    callTimerInterval = setInterval(() => {
+      callSeconds += 1;
+      renderTime();
+    }, 1000);
+  }
+
+  function createCallPeerConnection(roomId) {
+    const pc = new RTCPeerConnection(ICE_CONFIG);
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sendCallSignal({ type: 'call_ice', room: roomId, candidate: ev.candidate });
+      }
+    };
+    pc.ontrack = (ev) => {
+      const [stream] = ev.streams;
+      if (stream) {
+        remoteAudio.srcObject = stream;
+        remoteAudio.play().catch(() => {});
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (!callPc || callPc !== pc) return;
+      if (pc.connectionState === 'connected') {
+        startCallTimer();
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        endCall(false);
+      } else if (pc.connectionState === 'disconnected') {
+        setTimeout(() => {
+          if (callPc === pc && (pc.connectionState === 'disconnected' || pc.connectionState === 'failed')) {
+            endCall(true);
+          }
+        }, 4000);
+      }
+    };
+    return pc;
+  }
+
+  function endCall(notifyPeer = true) {
+    stopRingTone();
+    if (notifyPeer && callRoomId) {
+      sendCallSignal({ type: 'call_end', room: callRoomId });
+    }
+    if (notifyPeer && pendingCallOffer?.room) {
+      sendCallSignal({ type: 'call_reject', room: pendingCallOffer.room });
+    }
+    pendingCallOffer = null;
+    pendingIceCandidates = [];
+    incomingCallModal.classList.add('hidden');
+
+    if (callTimerInterval) {
+      clearInterval(callTimerInterval);
+      callTimerInterval = null;
+    }
+    callSeconds = 0;
+    if (callPc) {
+      try {
+        callPc.onicecandidate = null;
+        callPc.ontrack = null;
+        callPc.onconnectionstatechange = null;
+        callPc.close();
+      } catch {}
+      callPc = null;
+    }
+    if (callLocalStream) {
+      callLocalStream.getTracks().forEach((t) => t.stop());
+      callLocalStream = null;
+    }
+    if (remoteAudio.srcObject) {
+      remoteAudio.srcObject = null;
+    }
+    callRoomId = null;
+    callMuted = false;
+    btnMuteCall.classList.remove('muted');
+    btnMuteCall.textContent = '🔇';
+    callBar.classList.add('hidden');
+  }
+
+  function showIncomingCallPrompt(offerData) {
+    if (!offerData) return;
+    const r = runtimeRooms.get(offerData.room);
+    incCallName.textContent = `${r?.chat.name || offerData.callerName || 'Şəxs'} zəng edir`;
+    incomingCallModal.classList.remove('hidden');
+    startRingTone();
+  }
+
+  async function startVoiceCall() {
+    if (!activeRoomId || !runtimeRooms.has(activeRoomId)) return;
+    if (callPc || callRoomId) {
+      endCall(true);
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      alert('Bu brauzerdə səsli zəng dəstəklənmir.');
+      return;
+    }
+    const targetRoomId = activeRoomId;
+    const targetName = runtimeRooms.get(targetRoomId)?.chat.name || 'Şəxs';
+    try {
+      stopVoiceRecording(true);
+      callLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      callRoomId = targetRoomId;
+      callMuted = false;
+      btnMuteCall.classList.remove('muted');
+      btnMuteCall.textContent = '🔇';
+      callBarText.textContent = `📞 ${targetName} • Zəng gedir...`;
+      callBar.classList.remove('hidden');
+
+      callPc = createCallPeerConnection(targetRoomId);
+      callLocalStream.getTracks().forEach((track) => callPc.addTrack(track, callLocalStream));
+
+      const offer = await callPc.createOffer();
+      await callPc.setLocalDescription(offer);
+      sendCallSignal({
+        type: 'call_offer',
+        room: targetRoomId,
+        sdp: callPc.localDescription,
+        callerName: currentUser?.displayName || 'Şəxs'
+      });
+    } catch {
+      endCall(false);
+      alert('Mikrofona icazə verilmədi və ya zəng başladıla bilmədi.');
+    }
+  }
+
+  async function acceptIncomingCall() {
+    if (!pendingCallOffer) return;
+    const offerData = pendingCallOffer;
+    pendingCallOffer = null;
+    stopRingTone();
+    incomingCallModal.classList.add('hidden');
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      sendCallSignal({ type: 'call_reject', room: offerData.room });
+      pendingIceCandidates = [];
+      alert('Bu brauzerdə səsli zəng dəstəklənmir.');
+      return;
+    }
+
+    try {
+      stopVoiceRecording(true);
+      if (activeRoomId !== offerData.room && runtimeRooms.has(offerData.room)) {
+        openThread(offerData.room);
+      }
+      callLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      callRoomId = offerData.room;
+      callMuted = false;
+      btnMuteCall.classList.remove('muted');
+      btnMuteCall.textContent = '🔇';
+      const targetName = runtimeRooms.get(offerData.room)?.chat.name || offerData.callerName || 'Şəxs';
+      callBarText.textContent = `📞 ${targetName} • Qoşulur...`;
+      callBar.classList.remove('hidden');
+
+      callPc = createCallPeerConnection(offerData.room);
+      callLocalStream.getTracks().forEach((track) => callPc.addTrack(track, callLocalStream));
+
+      await callPc.setRemoteDescription(new RTCSessionDescription(offerData.sdp));
+      for (const cand of pendingIceCandidates) {
+        if (cand.room === offerData.room) {
+          await callPc.addIceCandidate(new RTCIceCandidate(cand.candidate)).catch(() => {});
+        }
+      }
+      pendingIceCandidates = [];
+
+      const answer = await callPc.createAnswer();
+      await callPc.setLocalDescription(answer);
+      sendCallSignal({
+        type: 'call_answer',
+        room: offerData.room,
+        sdp: callPc.localDescription
+      });
+    } catch {
+      sendCallSignal({ type: 'call_reject', room: offerData.room });
+      endCall(false);
+      alert('Zəng qəbul edilə bilmədi (mikrofon icazəsini yoxlayın).');
+    }
+  }
+
+  function rejectIncomingCall() {
+    stopRingTone();
+    if (pendingCallOffer?.room) {
+      sendCallSignal({ type: 'call_reject', room: pendingCallOffer.room });
+    }
+    pendingCallOffer = null;
+    pendingIceCandidates = [];
+    incomingCallModal.classList.add('hidden');
+  }
+
+  function toggleCallMute() {
+    if (!callLocalStream) return;
+    callMuted = !callMuted;
+    callLocalStream.getAudioTracks().forEach((t) => {
+      t.enabled = !callMuted;
+    });
+    btnMuteCall.classList.toggle('muted', callMuted);
+    btnMuteCall.textContent = callMuted ? '🎙️' : '🔇';
+  }
+
+  btnCall.addEventListener('click', startVoiceCall);
+  btnEndCall.addEventListener('click', () => endCall(true));
+  btnMuteCall.addEventListener('click', toggleCallMute);
+  btnAcceptCall.addEventListener('click', acceptIncomingCall);
+  btnRejectCall.addEventListener('click', rejectIncomingCall);
+
   btnClearChat.addEventListener('click', () => {
     if (!activeRoomId || !runtimeRooms.has(activeRoomId)) return;
     const r = runtimeRooms.get(activeRoomId);
@@ -1468,6 +1813,7 @@
       await api('/api/auth/logout', { method: 'POST' });
     } catch {}
     authToken = '';
+    endCall(true);
     localStorage.removeItem(STORAGE_TOKEN);
     currentUser = null;
     runtimeRooms.clear();

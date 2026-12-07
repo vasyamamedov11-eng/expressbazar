@@ -844,6 +844,34 @@ wss.on('connection', (ws) => {
           sendDisguisedPush(recipientId).catch(() => {});
         }
       }
+      return;
+    }
+
+    const CALL_EVENTS = new Set(['call_offer', 'call_answer', 'call_ice', 'call_reject', 'call_end']);
+    if (CALL_EVENTS.has(data.type) && typeof data.room === 'string' && joinedRooms.has(data.room)) {
+      const roomId = data.room;
+      const members = rooms.get(roomId);
+      let hasForegroundPeer = false;
+
+      if (members) {
+        for (const client of members) {
+          if (client !== ws && client.readyState === 1) {
+            client.send(JSON.stringify(data));
+            if (client.isForeground !== false) {
+              hasForegroundPeer = true;
+            }
+          }
+        }
+      }
+
+      if (data.type === 'call_offer' && !hasForegroundPeer) {
+        const store = loadStore();
+        const roomUser = store.users.find((u) => u.roomId === roomId);
+        if (roomUser) {
+          const recipientId = authedSession.role === 'admin' ? roomUser.id : 'admin';
+          sendDisguisedPush(recipientId).catch(() => {});
+        }
+      }
     }
   });
 

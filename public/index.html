@@ -209,10 +209,19 @@
               <option value="120">2 dəq</option>
               <option value="600">10 dəq</option>
             </select>
+            <button id="btn-call" class="wa-icon-btn" title="Səsli zəng">📞</button>
             <button id="btn-clear-chat" class="wa-icon-btn" title="Mesajları təmizlə">🗑</button>
             <button id="btn-panic-chat" class="panic-btn" title="Təcili gizlət (ESC)">🔒 Gizlət</button>
           </div>
         </header>
+
+        <div id="call-bar" class="call-bar hidden">
+          <span id="call-bar-text" class="call-bar-text">📞 Zəng...</span>
+          <div class="call-bar-actions">
+            <button id="btn-mute-call" type="button" class="call-pill-btn" title="Mikrofonu bağla/aç">🔇</button>
+            <button id="btn-end-call" type="button" class="panic-btn">📵 Bitir</button>
+          </div>
+        </div>
 
         <div id="messages" class="wa-messages"></div>
 
@@ -226,6 +235,21 @@
       </div>
     </main>
   </section>
+
+  <!-- GƏLƏN ZƏNG MODALI -->
+  <div id="incoming-call-modal" class="modal hidden">
+    <div class="modal-card call-card">
+      <div class="call-pulse-icon">📞</div>
+      <h3 id="inc-call-name">Gələn zəng</h3>
+      <p class="modal-hint">Şifrəli səsli zəng</p>
+      <div class="call-modal-btns">
+        <button id="btn-reject-call" type="button" class="panic-btn call-action-btn">📵 Rədd et</button>
+        <button id="btn-accept-call" type="button" class="primary-btn call-action-btn">📞 Qəbul et</button>
+      </div>
+    </div>
+  </div>
+
+  <audio id="remote-audio" autoplay playsinline class="hidden"></audio>
 
   <!-- ŞƏKİL BAXIŞ MODALI -->
   <div id="img-viewer-modal" class="modal hidden">
