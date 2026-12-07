@@ -27,6 +27,7 @@ self.addEventListener('push', (event) => {
       badge: '/icon-192.png',
       tag: 'expressbazar-promo',
       renotify: true,
+      vibrate: [150, 80, 150],
       data: { url: data.url || '/' }
     })
   );

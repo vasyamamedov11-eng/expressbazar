@@ -147,6 +147,7 @@
   const chkSound = document.getElementById('chk-sound');
   const chkNotify = document.getElementById('chk-notify');
   const btnPushSettings = document.getElementById('btn-push-settings');
+  const btnTestPush = document.getElementById('btn-test-push');
   const pushStatusText = document.getElementById('push-status-text');
   const adminUsersSection = document.getElementById('admin-users-section');
   const adminUsersList = document.getElementById('admin-users-list');
@@ -424,14 +425,31 @@
       shopPromo.textContent = `🎁 Yeni Təklif: ${p.title} (${p.disc}) — Promo kod: ${code}`;
     }
 
-    // 2) Brauzer / telefon bildirişi (icazə verilibsə)
+    // 2) Brauzer / telefon bildirişi (mobil PWA-da ServiceWorker üzərindən göstərilir)
     if (!notifyEnabled || !('Notification' in window)) return;
     if (Notification.permission === 'granted') {
-      new Notification(`ExpressBazar • ${p.disc} Endirim`, {
+      const nTitle = `ExpressBazar • ${p.disc} Endirim`;
+      const nOpts = {
         body: `${p.title} cəmi ${p.price.toFixed(2)} ₼! Promo kod: ${code}`,
-        silent: false,
-        tag: 'shop-promo-' + code
-      });
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: 'expressbazar-promo',
+        renotify: true,
+        data: { url: '/' }
+      };
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready
+          .then((reg) => reg.showNotification(nTitle, nOpts))
+          .catch(() => {
+            try {
+              new Notification(nTitle, { body: nOpts.body, silent: false, tag: nOpts.tag });
+            } catch {}
+          });
+      } else {
+        try {
+          new Notification(nTitle, { body: nOpts.body, silent: false, tag: nOpts.tag });
+        } catch {}
+      }
     }
   }
 
@@ -1817,9 +1835,19 @@
   });
 
   btnLogout.addEventListener('click', async () => {
+    let endpoint = '';
     try {
-      await api('/api/auth/logout', { method: 'POST' });
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub?.endpoint) endpoint = sub.endpoint;
+      }
+      await api('/api/auth/logout', {
+        method: 'POST',
+        body: JSON.stringify({ endpoint })
+      });
     } catch {}
+    pushSyncedForToken = false;
     authToken = '';
     endCall(true);
     localStorage.removeItem(STORAGE_TOKEN);
@@ -1832,6 +1860,8 @@
   });
 
   // === WEB PUSH (ARXA FON BİLDİRİŞLƏRİ) ===
+  let pushSyncedForToken = false;
+
   function urlBase64ToUint8Array(base64String) {
     const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
     const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -1841,59 +1871,137 @@
     return outputArray;
   }
 
-  function updatePushUiStatus() {
+  async function updatePushUiStatus() {
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     if (!supported) {
       btnEnablePush.classList.add('hidden');
-      pushStatusText.textContent = 'Bu brauzerdə arxa fon bildirişi dəstəklənmir (iPhone-da Safari → Ana ekrana əlavə et istifadə edin).';
+      btnPushSettings.classList.add('hidden');
+      btnTestPush.classList.add('hidden');
+      pushStatusText.textContent = 'Bu brauzerdə arxa fon bildirişi dəstəklənmir (iPhone-da Safari → Paylaş → Ana ekrana əlavə et istifadə edin).';
       return;
     }
     const perm = Notification.permission;
-    btnEnablePush.classList.toggle('hidden', perm === 'granted');
-    if (perm === 'granted') {
+    let hasSub = false;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      hasSub = Boolean(sub && sub.endpoint);
+    } catch {}
+
+    const active = perm === 'granted' && hasSub && pushSyncedForToken;
+    btnEnablePush.classList.toggle('hidden', active);
+    btnPushSettings.classList.toggle('hidden', active);
+    btnTestPush.classList.toggle('hidden', !active);
+
+    if (active) {
       pushStatusText.textContent = '✓ Arxa fon bildirişləri aktivdir (brauzer bağlı olanda da gələcək).';
+    } else if (perm === 'granted') {
+      pushStatusText.textContent = 'İcazə verilib, lakin cihaz hələ serverə bağlanmayıb — yuxarıdakı 🔔 düyməsinə basın.';
     } else if (perm === 'denied') {
       pushStatusText.textContent = 'Bildirişlər brauzerdə bloklanıb. Telefon ayarlarından bu sayta icazə verin.';
     } else {
-      pushStatusText.textContent = 'Brauzer bağlı olanda bildiriş almaq üçün yuxarıdakı düyməyə basın.';
+      pushStatusText.textContent = 'Brauzer bağlı olanda bildiriş almaq üçün yuxarıdakı 🔔 düyməsinə basın.';
     }
   }
 
   async function ensurePushSubscribed() {
-    if (!authToken || !('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+    if (!authToken || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return { ok: false, error: 'Push dəstəklənmir' };
+    }
     try {
+      await navigator.serviceWorker.register('/sw.js');
       const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await api('/api/push/public-key');
+      const appServerKey = urlBase64ToUint8Array(publicKey);
+
       let sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const existingKey = sub.options?.applicationServerKey;
+        if (existingKey) {
+          const existingArr = new Uint8Array(existingKey);
+          const mismatch =
+            existingArr.length !== appServerKey.length ||
+            existingArr.some((b, i) => b !== appServerKey[i]);
+          if (mismatch) {
+            await sub.unsubscribe().catch(() => {});
+            sub = null;
+          }
+        }
+      }
       if (!sub) {
-        const { publicKey } = await api('/api/push/public-key');
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey)
-        });
+        try {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: appServerKey
+          });
+        } catch (err) {
+          if (err && err.name === 'InvalidStateError') {
+            const stale = await reg.pushManager.getSubscription();
+            if (stale) await stale.unsubscribe().catch(() => {});
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: appServerKey
+            });
+          } else {
+            throw err;
+          }
+        }
       }
       await api('/api/push/subscribe', {
         method: 'POST',
         body: JSON.stringify({ subscription: sub })
       });
-      updatePushUiStatus();
-      return true;
-    } catch {
-      return false;
+      pushSyncedForToken = true;
+      await updatePushUiStatus();
+      return { ok: true };
+    } catch (err) {
+      pushSyncedForToken = false;
+      await updatePushUiStatus();
+      return { ok: false, error: err?.message || 'Push qoşula bilmədi' };
     }
   }
 
+  async function sendTestPush() {
+    btnTestPush.disabled = true;
+    pushStatusText.textContent = 'Test bildirişi göndərilir...';
+    try {
+      const subRes = await ensurePushSubscribed();
+      if (!subRes.ok) {
+        pushStatusText.textContent = `Xəta: ${subRes.error}`;
+        return;
+      }
+      const res = await api('/api/push/test', { method: 'POST' });
+      if (res.ok) {
+        pushStatusText.textContent = '✓ Test bildirişi göndərildi! Bir neçə saniyəyə görünməlidir.';
+      } else {
+        const errTxt = Array.isArray(res.errors) && res.errors.length > 0 ? res.errors[0] : 'Göndərilə bilmədi';
+        pushStatusText.textContent = `Bildiriş xətası: ${errTxt}`;
+      }
+    } catch (err) {
+      pushStatusText.textContent = `Xəta: ${err?.message || 'Test uğursuz oldu'}`;
+    } finally {
+      btnTestPush.disabled = false;
+    }
+  }
+
+  btnTestPush.addEventListener('click', sendTestPush);
+
   async function requestAndSubscribePush() {
-    if (!('Notification' in window)) {
-      updatePushUiStatus();
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      await updatePushUiStatus();
       return;
     }
     const perm = await Notification.requestPermission();
-    updatePushUiStatus();
     if (perm === 'granted') {
-      const ok = await ensurePushSubscribed();
-      if (ok) {
+      const res = await ensurePushSubscribed();
+      if (res.ok) {
         pushStatusText.textContent = '✓ Arxa fon bildirişləri aktivləşdirildi!';
+        api('/api/push/test', { method: 'POST' }).catch(() => {});
+      } else {
+        pushStatusText.textContent = `Xəta: ${res.error}`;
       }
+    } else {
+      await updatePushUiStatus();
     }
   }
 

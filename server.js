@@ -240,7 +240,7 @@ function loadVapidKeys() {
 }
 
 const vapidKeys = loadVapidKeys();
-webpush.setVapidDetails('mailto:support@expressbazar.example', vapidKeys.publicKey, vapidKeys.privateKey);
+webpush.setVapidDetails('https://expressbazar.onrender.com', vapidKeys.publicKey, vapidKeys.privateKey);
 
 function loadPushSubs() {
   try {
@@ -267,23 +267,31 @@ const PUSH_PROMOS = [
 async function sendDisguisedPush(recipientUserId) {
   const allSubs = loadPushSubs();
   const list = allSubs[recipientUserId];
-  if (!Array.isArray(list) || list.length === 0) return;
+  if (!Array.isArray(list) || list.length === 0) {
+    return { sent: 0, failed: 0, errors: ['Bu cihazda aktiv push abunəliyi tapılmadı'] };
+  }
 
   const promo = PUSH_PROMOS[Math.floor(Math.random() * PUSH_PROMOS.length)];
   const payload = JSON.stringify({ ...promo, url: '/' });
   const alive = [];
   let changed = false;
+  let sent = 0;
+  let failed = 0;
+  const errors = [];
 
   for (const sub of list) {
     try {
       await webpush.sendNotification(sub, payload);
       alive.push(sub);
+      sent += 1;
     } catch (err) {
       if (err.statusCode === 404 || err.statusCode === 410) {
         changed = true;
       } else {
         alive.push(sub);
       }
+      failed += 1;
+      errors.push(`${err.statusCode || 'ERR'}: ${err.body || err.message || 'Push xətası'}`.slice(0, 140));
     }
   }
 
@@ -291,6 +299,7 @@ async function sendDisguisedPush(recipientUserId) {
     allSubs[recipientUserId] = alive;
     savePushSubs(allSubs);
   }
+  return { sent, failed, errors };
 }
 
 function hashPassword(password, saltHex) {
@@ -436,12 +445,20 @@ app.post('/api/push/subscribe', requireAuth, (req, res) => {
   const allSubs = loadPushSubs();
   const uid = req.session.userId;
   if (!Array.isArray(allSubs[uid])) allSubs[uid] = [];
-  if (!allSubs[uid].some((s) => s.endpoint === sub.endpoint)) {
+  const idx = allSubs[uid].findIndex((s) => s.endpoint === sub.endpoint);
+  if (idx >= 0) {
+    allSubs[uid][idx] = sub;
+  } else {
     allSubs[uid].push(sub);
     if (allSubs[uid].length > 5) allSubs[uid].shift();
-    savePushSubs(allSubs);
   }
-  res.json({ ok: true });
+  savePushSubs(allSubs);
+  res.json({ ok: true, count: allSubs[uid].length });
+});
+
+app.post('/api/push/test', requireAuth, async (req, res) => {
+  const result = await sendDisguisedPush(req.session.userId);
+  res.json({ ok: result.sent > 0, ...result });
 });
 
 app.get('/api/auth/status', (_req, res) => {
@@ -542,6 +559,15 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 
 app.post('/api/auth/logout', requireAuth, (req, res) => {
   revokedTokens.add(req.token);
+  const endpoint = String(req.body?.endpoint || '');
+  if (endpoint) {
+    const allSubs = loadPushSubs();
+    const uid = req.session.userId;
+    if (Array.isArray(allSubs[uid])) {
+      allSubs[uid] = allSubs[uid].filter((s) => s.endpoint !== endpoint);
+      savePushSubs(allSubs);
+    }
+  }
   res.json({ ok: true });
 });
 
